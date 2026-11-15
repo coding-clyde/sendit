@@ -88,6 +88,131 @@ function PaperPlane() {
   );
 }
 
+function AsciiBackground() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+
+    const cellWidth = 14;
+    const cellHeight = 18;
+    const cursorRadius = 120;
+    const watermark = "SENDIT // P2P // DIRECT // ";
+    const structuralGlyphs = "+:./*#%=";
+    const scrambleGlyphs = "@#%&*+=/<>~^?";
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let width = 0;
+    let height = 0;
+    let columns = 0;
+    let rows = 0;
+    let mouseX = -1000;
+    let mouseY = -1000;
+    let frame = 0;
+    let animationFrame = 0;
+    let running = false;
+
+    const baseCharacter = (column: number, row: number) => {
+      const index = row * columns + column;
+      const watermarkCharacter = watermark[index % watermark.length];
+      return watermarkCharacter === " "
+        ? structuralGlyphs[(index * 7 + row * 3 + column) % structuralGlyphs.length]
+        : watermarkCharacter;
+    };
+
+    const draw = (animated: boolean) => {
+      context.clearRect(0, 0, width, height);
+      context.font = "12px monospace";
+      context.textBaseline = "middle";
+
+      for (let row = 0; row < rows; row += 1) {
+        for (let column = 0; column < columns; column += 1) {
+          const x = column * cellWidth;
+          const y = row * cellHeight + cellHeight / 2;
+          const distance = Math.hypot(x + cellWidth / 2 - mouseX, y - mouseY);
+          const influence = Math.max(0, 1 - distance / cursorRadius);
+          let character = baseCharacter(column, row);
+          let color = "rgba(255, 255, 255, 0.065)";
+
+          if (influence > 0) {
+            if (animated && frame % 3 === 0) {
+              character = scrambleGlyphs[Math.floor(Math.random() * scrambleGlyphs.length)];
+            }
+            const alpha = 0.065 + influence * (0.55 - 0.065);
+            color = `rgba(217, 138, 84, ${alpha})`;
+          }
+
+          context.fillStyle = color;
+          context.fillText(character, x, y);
+        }
+      }
+    };
+
+    const resize = () => {
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * pixelRatio);
+      canvas.height = Math.floor(height * pixelRatio);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      columns = Math.ceil(width / cellWidth);
+      rows = Math.ceil(height / cellHeight);
+      if (motionQuery.matches) draw(false);
+    };
+
+    const animate = () => {
+      if (!running) return;
+      frame += 1;
+      draw(true);
+      animationFrame = window.requestAnimationFrame(animate);
+    };
+
+    const start = () => {
+      if (running) return;
+      running = true;
+      animationFrame = window.requestAnimationFrame(animate);
+    };
+
+    const stop = () => {
+      running = false;
+      window.cancelAnimationFrame(animationFrame);
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      mouseX = event.clientX;
+      mouseY = event.clientY;
+    };
+
+    const handleMotionChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        stop();
+        draw(false);
+      } else {
+        start();
+      }
+    };
+
+    resize();
+    window.addEventListener("resize", resize);
+    window.addEventListener("pointermove", handlePointerMove, { passive: true });
+    motionQuery.addEventListener("change", handleMotionChange);
+    if (motionQuery.matches) draw(false);
+    else start();
+
+    return () => {
+      stop();
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("pointermove", handlePointerMove);
+      motionQuery.removeEventListener("change", handleMotionChange);
+    };
+  }, []);
+
+  return <canvas ref={canvasRef} className="ascii-background" aria-hidden="true" />;
+}
+
 type DeviceCardProps = {
   device: KnownDevice;
   kind: DeviceKind;
@@ -182,6 +307,7 @@ export default function Home() {
   const [connectionStatus, setConnectionStatus] = useState("Sin conexión P2P");
   const [mobileTab, setMobileTab] = useState<"send" | "devices" | "received">("send");
   const appContentRef = useRef<HTMLDivElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [transferStatus, setTransferStatus] = useState("");
   const [transferProgress, setTransferProgress] = useState(0);
   const [receivedText, setReceivedText] = useState("");
@@ -605,6 +731,24 @@ export default function Home() {
     };
   }, []);
 
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        formRef.current?.requestSubmit();
+        return;
+      }
+
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setText("");
+      }
+    };
+
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
+
   const startTransfer = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
@@ -709,6 +853,7 @@ export default function Home() {
 
   return (
     <main className="app-shell">
+      <AsciiBackground />
       <header className="app-header reveal reveal--1">
         <span className="wordmark">
           <svg className="wordmark__mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -727,7 +872,7 @@ export default function Home() {
         <div className="ambient-glow" aria-hidden="true" />
 
         <section className="workspace" data-mobile-tab={mobileTab}>
-          <form onSubmit={startTransfer} className="surface compose reveal reveal--3" data-view="send">
+          <form ref={formRef} onSubmit={startTransfer} className="surface compose reveal reveal--3" data-view="send">
             {knownDevices.length > 0 ? (
               <div className="device-picker" aria-label="Seleccionar dispositivo de destino">
                 <span className="field__label">Dispositivo</span>
@@ -787,7 +932,7 @@ export default function Home() {
               ) : null}
             </div>
 
-            <button ref={sendButtonRef} type="submit" className="btn btn--primary btn--block" disabled={!deviceId || !targetId.trim() || (!text.trim() && files.length === 0)}>
+            <button ref={sendButtonRef} type="submit" className="btn btn--primary btn--block" data-sending={isTransferActive} disabled={!deviceId || !targetId.trim() || (!text.trim() && files.length === 0)}>
               Enviar
             </button>
 
@@ -840,6 +985,14 @@ export default function Home() {
             </div>
           </aside>
         </section>
+
+        <div className="terminal-shortcuts" aria-label="Atajos de teclado">
+          <span><kbd>Ctrl+Enter</kbd> = Enviar</span>
+          <span className="terminal-shortcuts__separator" aria-hidden="true">·</span>
+          <span><kbd>Esc</kbd> = Limpiar</span>
+          <span className="terminal-shortcuts__separator" aria-hidden="true">·</span>
+          <span><kbd>P2P</kbd> = Directo</span>
+        </div>
 
         <section
           className={`surface received reveal reveal--7 ${mobileTab === "received" ? "is-mobile-active" : ""}`}
