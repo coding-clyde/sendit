@@ -923,6 +923,64 @@ textarea.field__control {
   margin-top: 24px;
 }
 
+.received__head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.received__copy {
+  min-height: 44px;
+  margin-bottom: 8px;
+}
+
+.received-history {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.received-history ul {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.received-history__entry {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--surface-recessed);
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.received-history__title {
+  width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.received-history__summary {
+  width: 100%;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .received__body {
   margin: 18px 0 0;
   padding: 18px;

@@ -26,7 +26,8 @@ type SignalMessage = {
 };
 type OutgoingTransfer = { id: string; to: string; title: string; text: string; files: File[] };
 type OfflineFile = { name: string; mimeType: string; size: number; base64: string };
-type OfflinePackage = { transferId: string; title: string; text: string; files: OfflineFile[] };
+type OfflinePackage = { transferId: string; from: string; title: string; text: string; files: OfflineFile[] };
+type ReceivedHistoryEntry = { id: string; from: string; title: string; text: string; fileNames: string[]; receivedAt: number };
 type DeviceKind = "mobile" | "desktop";
 type FlightPlane = {
   id: number;
@@ -315,6 +316,7 @@ export default function Home() {
   const [deviceAlias, setDeviceAlias] = useState("");
   const [devicePin, setDevicePin] = useState("");
   const [identityRevision, setIdentityRevision] = useState(0);
+  const [isChangingUsername, setIsChangingUsername] = useState(false);
   const [identityFeedback, setIdentityFeedback] = useState("");
   const [knownDevices, setKnownDevices] = useState<KnownDevice[]>([]);
   const [targetId, setTargetId] = useState("");
@@ -332,7 +334,9 @@ export default function Home() {
   const [transferProgress, setTransferProgress] = useState(0);
   const [receivedText, setReceivedText] = useState("");
   const [receivedTitle, setReceivedTitle] = useState("");
+  const [receivedFrom, setReceivedFrom] = useState("");
   const [receivedFiles, setReceivedFiles] = useState<ReceivedFile[]>([]);
+  const [receivedHistory, setReceivedHistory] = useState<ReceivedHistoryEntry[]>([]);
   const [notificationStatus, setNotificationStatus] = useState("Avisos desactivados");
   const [error, setError] = useState("");
   const [isTransferActive, setIsTransferActive] = useState(false);
@@ -357,6 +361,7 @@ export default function Home() {
   const incomingTransferIdRef = useRef("");
   const incomingTransferIgnoredRef = useRef(false);
   const receivedTransferIdsRef = useRef(new Set<string>());
+  const incomingMetaRef = useRef<{ from: string; title: string; text: string; fileNames: string[] }>({ from: "", title: "", text: "", fileNames: [] });
   const receivedBytesRef = useRef(0);
   const signalHandlerRef = useRef<(message: SignalMessage) => void>(() => undefined);
   const transferHandlerRef = useRef<(channel: RTCDataChannel) => Promise<void>>(async () => undefined);
@@ -413,6 +418,14 @@ export default function Home() {
     setTransferStatus(viaRelay ? "El usuario confirmó la recepción por relay." : "El usuario confirmó la recepción directa.");
   }, []);
 
+  const recordReceivedHistory = useCallback((entry: ReceivedHistoryEntry) => {
+    setReceivedHistory((current) => {
+      const next = [entry, ...current.filter((item) => item.id !== entry.id)].slice(0, 4);
+      localStorage.setItem("sendit-received-history", JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const handleChannelMessage = useCallback((event: MessageEvent) => {
     if (typeof event.data !== "string") {
       const currentFile = incomingFileRef.current;
@@ -431,11 +444,19 @@ export default function Home() {
         incomingTransferIdRef.current = message.transferId || "";
         incomingTransferIgnoredRef.current = Boolean(incomingTransferIdRef.current && receivedTransferIdsRef.current.has(incomingTransferIdRef.current));
         if (incomingTransferIgnoredRef.current) return;
+        incomingMetaRef.current = {
+          from: message.from || "Usuario desconocido",
+          title: message.title || "Envío",
+          text: message.text || "",
+          fileNames: [],
+        };
+        setReceivedFrom(incomingMetaRef.current.from);
         setReceivedTitle(message.title || "Envío");
         setReceivedText(message.text || "");
         setReceivedFiles([]);
         setTransferStatus("Recibiendo contenido directamente del otro dispositivo...");
       } else if (message.type === "file-start") {
+        incomingMetaRef.current.fileNames.push(message.name);
         incomingFileRef.current = {
           name: message.name,
           mimeType: message.mimeType || "application/octet-stream",
@@ -462,6 +483,14 @@ export default function Home() {
       } else if (message.type === "transfer-end") {
         if (!incomingTransferIgnoredRef.current && incomingTransferIdRef.current) {
           receivedTransferIdsRef.current.add(incomingTransferIdRef.current);
+          recordReceivedHistory({
+            id: incomingTransferIdRef.current,
+            from: incomingMetaRef.current.from,
+            title: incomingMetaRef.current.title,
+            text: incomingMetaRef.current.text,
+            fileNames: [...incomingMetaRef.current.fileNames],
+            receivedAt: Date.now(),
+          });
         }
         setTransferProgress(100);
         setTransferStatus("Transferencia recibida. El contenido solo está en este navegador.");
@@ -477,7 +506,7 @@ export default function Home() {
     } catch {
       setError("Se recibió un mensaje de transferencia inválido.");
     }
-  }, [confirmOutgoingTransfer]);
+  }, [confirmOutgoingTransfer, recordReceivedHistory]);
 
   const wireChannel = useCallback((channel: RTCDataChannel) => {
     channel.binaryType = "arraybuffer";
@@ -554,6 +583,7 @@ export default function Home() {
       channel.send(JSON.stringify({
         type: "transfer-start",
         transferId: transfer.id,
+        from: deviceAlias,
         title: transfer.title,
         text: transfer.text,
         totalBytes,
@@ -593,7 +623,7 @@ export default function Home() {
     } finally {
       setIsTransferActive(false);
     }
-  }, []);
+  }, [deviceAlias]);
 
   useEffect(() => {
     transferHandlerRef.current = sendTransfer;
@@ -609,8 +639,8 @@ export default function Home() {
       }
       files.push({ name: file.name, mimeType: file.type, size: file.size, base64: btoa(binary) });
     }
-    return { transferId: transfer.id, title: transfer.title, text: transfer.text, files };
-  }, []);
+    return { transferId: transfer.id, from: deviceAlias, title: transfer.title, text: transfer.text, files };
+  }, [deviceAlias]);
 
   const sendOfflinePackage = useCallback(async (targetId: string) => {
     const transfer = pendingTransferRef.current;
@@ -662,6 +692,7 @@ export default function Home() {
   const applyOfflinePackage = useCallback((packageData: OfflinePackage) => {
     if (packageData.transferId && receivedTransferIdsRef.current.has(packageData.transferId)) return;
     if (packageData.transferId) receivedTransferIdsRef.current.add(packageData.transferId);
+    setReceivedFrom(packageData.from || "Usuario desconocido");
     setReceivedTitle(packageData.title || "Envío");
     setReceivedText((current) => current && packageData.text
       ? `${current}\n\n${packageData.text}`
@@ -674,9 +705,17 @@ export default function Home() {
       return { name: file.name, size: file.size, url: URL.createObjectURL(blob) };
     });
     setReceivedFiles((current) => [...current, ...restoredFiles]);
+    recordReceivedHistory({
+      id: packageData.transferId || crypto.randomUUID(),
+      from: packageData.from || "Usuario desconocido",
+      title: packageData.title || "Envío",
+      text: packageData.text || "",
+      fileNames: (packageData.files || []).map((file) => file.name),
+      receivedAt: Date.now(),
+    });
     setTransferProgress(100);
     setTransferStatus("Paquete recibido desde el buzón offline.");
-  }, []);
+  }, [recordReceivedHistory]);
 
   const handleSignal = useCallback((message: SignalMessage) => {
     if (message.type === "offline-deliver") {
@@ -811,6 +850,17 @@ export default function Home() {
     localStorage.removeItem("sendit-device-secret");
 
     try {
+      const history = JSON.parse(localStorage.getItem("sendit-received-history") || "[]");
+      if (Array.isArray(history)) {
+        const recentHistory = history.slice(0, 4) as ReceivedHistoryEntry[];
+        receivedTransferIdsRef.current = new Set(recentHistory.map((entry) => entry.id));
+        startTransition(() => setReceivedHistory(recentHistory));
+      }
+    } catch {
+      localStorage.removeItem("sendit-received-history");
+    }
+
+    try {
       const storedDevices = JSON.parse(localStorage.getItem("sendit-known-devices") || "[]");
       if (Array.isArray(storedDevices)) {
         startTransition(() => setKnownDevices(storedDevices));
@@ -940,8 +990,17 @@ export default function Home() {
     setDeviceAlias(alias);
     setDeviceId(alias);
     setIdentityRevision((current) => current + 1);
+    setIsChangingUsername(false);
     setError("");
     setIdentityFeedback(`Usuario @${alias} guardado. Conectando...`);
+  };
+
+  const cancelUsernameChange = () => {
+    setDeviceAlias(localStorage.getItem("sendit-device-alias") || "");
+    setDevicePin(localStorage.getItem("sendit-device-pin") || "");
+    setIsChangingUsername(false);
+    setIdentityFeedback("");
+    setError("");
   };
 
   const launchPaperPlanes = useCallback((recipientId: string, burst = false) => {
@@ -1250,15 +1309,23 @@ export default function Home() {
               <span className="device-identity-id" data-empty={!deviceAlias} aria-label="Nombre de usuario">
                 {deviceAlias ? `@${deviceAlias}` : "Sin usuario fijado"}
               </span>
-              <div className="field">
-                        <label className="field__label" htmlFor="device-alias">Nombre de usuario</label>
-                        <input id="device-alias" className="field__control field__control--mono" autoComplete="username" value={deviceAlias} onChange={(event) => { setDeviceAlias(event.target.value); setIdentityFeedback(""); }} placeholder="tu-usuario" />
-              </div>
-              <div className="field">
-                <label className="field__label" htmlFor="device-pin">PIN de 4 dígitos</label>
-                <input id="device-pin" className="field__control field__control--mono" type="password" inputMode="numeric" autoComplete="current-password" maxLength={4} value={devicePin} onChange={(event) => { setDevicePin(event.target.value.replace(/[^0-9]/g, "")); setIdentityFeedback(""); }} placeholder="PIN de 4 dígitos" />
-              </div>
-              <button type="button" className="btn btn--quiet btn--block" onClick={saveDeviceAlias}>Fijar identidad</button>
+              {deviceAlias && !isChangingUsername ? (
+                <button type="button" className="btn btn--quiet btn--block" onClick={() => setIsChangingUsername(true)}>Cambiar nombre</button>
+              ) : null}
+              {(!deviceAlias || isChangingUsername) ? (
+                <>
+                  <div className="field">
+                    <label className="field__label" htmlFor="device-alias">Nombre de usuario</label>
+                    <input id="device-alias" className="field__control field__control--mono" autoComplete="username" value={deviceAlias} onChange={(event) => { setDeviceAlias(event.target.value); setIdentityFeedback(""); }} placeholder="tu-usuario" />
+                  </div>
+                  <div className="field">
+                    <label className="field__label" htmlFor="device-pin">PIN de 4 dígitos</label>
+                    <input id="device-pin" className="field__control field__control--mono" type="password" inputMode="numeric" autoComplete="current-password" maxLength={4} value={devicePin} onChange={(event) => { setDevicePin(event.target.value.replace(/[^0-9]/g, "")); setIdentityFeedback(""); }} placeholder="PIN de 4 dígitos" />
+                  </div>
+                  <button type="button" className="btn btn--quiet btn--block" onClick={saveDeviceAlias}>{deviceId ? "Guardar usuario" : "Fijar identidad"}</button>
+                  {deviceId ? <button type="button" className="btn btn--text btn--block" onClick={cancelUsernameChange}>Cancelar</button> : null}
+                </>
+              ) : null}
               <p className="identity-feedback" role="status" aria-live="polite" data-visible={Boolean(identityFeedback)}>
                 {identityFeedback}
               </p>
@@ -1302,10 +1369,22 @@ export default function Home() {
           className={`surface received reveal reveal--7 ${mobileTab === "received" ? "is-mobile-active" : ""}`}
           data-has-content={hasReceived || Boolean(receivedTitle)}
         >
-          <div className="compose__head">
-            <h2 className="section-title">Recibido</h2>
+          <div className="compose__head received__head">
+            <div>
+              <h2 className="section-title">Recibido</h2>
+              {receivedFrom ? <span className="meta">De @{receivedFrom}</span> : null}
+            </div>
             {receivedTitle ? <span className="meta">{receivedTitle}</span> : null}
           </div>
+          {receivedText ? (
+            <button
+              type="button"
+              className="btn btn--quiet received__copy"
+              onClick={() => void navigator.clipboard.writeText(receivedText).then(() => setTransferStatus("Texto copiado."), () => setError("No se pudo copiar el texto."))}
+            >
+              Copiar texto
+            </button>
+          ) : null}
           {receivedText ? <pre className="received__body">{receivedText}</pre> : null}
           {receivedFiles.length > 0 ? (
             <ul className="received__files">
@@ -1318,6 +1397,30 @@ export default function Home() {
             </ul>
           ) : null}
           {!hasReceived ? <p className="meta">Vacío</p> : null}
+          {receivedHistory.length > 0 ? (
+            <div className="received-history">
+              <h3 className="field__label">Últimos envíos</h3>
+              <ul>
+                {receivedHistory.map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      className="received-history__entry"
+                      onClick={() => {
+                        setReceivedFrom(entry.from);
+                        setReceivedTitle(entry.title);
+                        setReceivedText(entry.text);
+                        setReceivedFiles([]);
+                      }}
+                    >
+                      <span className="received-history__title">@{entry.from} · {entry.title}</span>
+                      <span className="received-history__summary">{entry.text || entry.fileNames.join(", ") || "Sin texto"}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
 
         {error ? <p role="alert" className="alert reveal reveal--9">{error}</p> : null}

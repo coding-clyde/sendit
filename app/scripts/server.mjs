@@ -55,6 +55,26 @@ const maxPayloadBytes = 30 * 1024 * 1024;
 const deviceIdPattern = /^[a-z0-9_-]{2,32}$/;
 const usersFile = join(dataDirectory, "users.json");
 const offlineQueueFile = join(dataDirectory, "offline-queue.json");
+const subscriptionsFile = join(dataDirectory, "push-subscriptions.json");
+
+try {
+  const storedSubscriptions = JSON.parse(readFileSync(subscriptionsFile, "utf8"));
+  for (const [user, subscription] of Object.entries(storedSubscriptions)) subscriptions.set(user, subscription);
+} catch {
+  // Clients will register existing browser subscriptions after reconnecting.
+}
+
+function persistSubscriptions() {
+  const temporaryFile = `${subscriptionsFile}.tmp`;
+  try {
+    mkdirSync(dataDirectory, { recursive: true });
+    writeFileSync(temporaryFile, JSON.stringify(Object.fromEntries(subscriptions)), { mode: 0o600 });
+    renameSync(temporaryFile, subscriptionsFile);
+  } catch (error) {
+    try { unlinkSync(temporaryFile); } catch { /* No temporary file to remove. */ }
+    console.error("Could not persist push subscriptions:", error.message);
+  }
+}
 
 try {
   const storedQueue = JSON.parse(readFileSync(offlineQueueFile, "utf8"));
@@ -152,7 +172,10 @@ async function sendPush(targetId, body) {
     await webPush.sendNotification(subscription, JSON.stringify({ title: "SendIt!", body, targetId }), { TTL: 300 });
     return true;
   } catch (error) {
-    if (error?.statusCode === 404 || error?.statusCode === 410) subscriptions.delete(targetId);
+    if (error?.statusCode === 404 || error?.statusCode === 410) {
+      subscriptions.delete(targetId);
+      persistSubscriptions();
+    }
     return false;
   }
 }
@@ -208,6 +231,7 @@ const server = createServer(async (request, response) => {
       for await (const chunk of request) body += chunk;
       const payload = JSON.parse(body);
       subscriptions.set(payload.deviceId, payload.subscription);
+      persistSubscriptions();
       sendJson(response, 201, { ok: true });
       return;
     }
@@ -216,6 +240,7 @@ const server = createServer(async (request, response) => {
       for await (const chunk of request) body += chunk;
       const payload = JSON.parse(body);
       subscriptions.delete(payload.deviceId);
+      persistSubscriptions();
       sendJson(response, 200, { ok: true });
       return;
     }
@@ -299,10 +324,16 @@ wss.on("connection", (socket) => {
     if (message.type === "offline-ack") {
       if (!deviceId) return;
       const queue = offlineQueue.get(deviceId) || [];
+      const acknowledged = queue.find((item) => item.id === message.packageId);
       const remaining = queue.filter((item) => item.id !== message.packageId);
       if (remaining.length) offlineQueue.set(deviceId, remaining);
       else offlineQueue.delete(deviceId);
       persistOfflineQueue();
+      const senderId = acknowledged?.package?.from;
+      const sender = senderId ? peers.get(senderId) : null;
+      if (sender?.readyState === WebSocket.OPEN && acknowledged?.package?.transferId) {
+        sender.send(JSON.stringify({ type: "relay-ack", from: deviceId, transferId: acknowledged.package.transferId }));
+      }
       const currentSocket = peers.get(deviceId);
       if (currentSocket?.readyState === WebSocket.OPEN) deliverOffline(deviceId, currentSocket);
       return;
