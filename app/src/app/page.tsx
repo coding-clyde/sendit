@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { startTransition, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
 type KnownDevice = { id: string; name: string };
@@ -1207,10 +1208,7 @@ export default function Home() {
       <AsciiBackground />
       <header className="app-header reveal reveal--1">
         <span className="wordmark">
-          <svg className="wordmark__mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M4 12h16M12 4v16" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <circle cx="12" cy="12" r="3" fill="currentColor" />
-          </svg>
+          <Image className="wordmark__mark" src="/icon.svg" width={22} height={22} alt="" aria-hidden="true" priority unoptimized />
           <span className="wordmark__text">SendIt!</span>
         </span>
         <span className="status" data-live={deviceId ? signalStatus.includes("en línea") : false}>
