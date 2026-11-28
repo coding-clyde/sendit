@@ -262,10 +262,11 @@ type DeviceCardProps = {
   completionNonce: number;
   onSelect: (id: string) => void;
   onToggleKind: (id: string, currentKind: DeviceKind) => void;
+  onRemove: (id: string) => void;
   onRegister: (id: string, element: HTMLElement | null) => void;
 };
 
-function DeviceCard({ device, kind, active, completionImpacted, completionNonce, onSelect, onToggleKind, onRegister }: DeviceCardProps) {
+function DeviceCard({ device, kind, active, completionImpacted, completionNonce, onSelect, onToggleKind, onRemove, onRegister }: DeviceCardProps) {
   const cardRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -301,6 +302,20 @@ function DeviceCard({ device, kind, active, completionImpacted, completionNonce,
         }}
       >
         <DeviceKindIcon kind={kind} />
+      </button>
+      <button
+        type="button"
+        className="device-card__remove"
+        aria-label={`Eliminar a ${device.name}, @${device.id}`}
+        title={`Eliminar a @${device.id}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onRemove(device.id);
+        }}
+      >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M5 5l14 14M19 5 5 19" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
       </button>
     </article>
   );
@@ -347,6 +362,7 @@ export default function Home() {
 
   const sendButtonRef = useRef<HTMLButtonElement | null>(null);
   const deviceCardRefs = useRef<Record<string, HTMLElement | null>>({});
+  const knownDevicesRef = useRef<KnownDevice[]>([]);
   const iceServersRef = useRef<RTCIceServer[]>(initialIceServers);
   const iceServersPromiseRef = useRef<Promise<void> | null>(null);
   const flightIdRef = useRef(0);
@@ -374,11 +390,30 @@ export default function Home() {
     deviceCardRefs.current[id] = element;
   }, []);
 
+  useEffect(() => {
+    knownDevicesRef.current = knownDevices;
+  }, [knownDevices]);
+
   const toggleDeviceKind = useCallback((id: string, currentKind: DeviceKind) => {
     setDeviceKindOverrides((current) => ({
       ...current,
       [id]: currentKind === "mobile" ? "desktop" : "mobile",
     }));
+  }, []);
+
+  const removeDevice = useCallback((id: string) => {
+    const next = knownDevicesRef.current.filter((device) => device.id !== id);
+    knownDevicesRef.current = next;
+    setKnownDevices(next);
+    localStorage.setItem("sendit-known-devices", JSON.stringify(next));
+    setDeviceKindOverrides((current) => {
+      if (!(id in current)) return current;
+      const nextOverrides = { ...current };
+      delete nextOverrides[id];
+      return nextOverrides;
+    });
+    setTargetId((current) => (current === id ? "" : current));
+    delete deviceCardRefs.current[id];
   }, []);
 
   const sendSignal = useCallback((to: string, payload: NonNullable<SignalMessage["payload"]>) => {
@@ -1239,6 +1274,7 @@ export default function Home() {
                         completionNonce={completionImpacted ? completionImpact?.nonce ?? 0 : 0}
                         onSelect={setTargetId}
                         onToggleKind={toggleDeviceKind}
+                        onRemove={removeDevice}
                         onRegister={registerDeviceCard}
                       />
                     );

@@ -739,6 +739,7 @@ textarea.field__control {
 }
 
 .device-card {
+  position: relative;
   flex: 0 0 164px;
   min-width: 0;
   scroll-snap-align: start;
@@ -752,7 +753,7 @@ textarea.field__control {
   position: relative;
   z-index: 1;
   width: 100%;
-  min-height: 76px;
+  min-height: 90px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -828,6 +829,42 @@ textarea.field__control {
 .device-card[data-active="true"] .device-card__icon {
   border-color: rgba(var(--copper-rgb), 0.58);
   color: var(--copper);
+}
+
+.device-card__remove {
+  position: absolute;
+  z-index: 3;
+  right: 8px;
+  bottom: 8px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid #2E3340;
+  border-radius: 8px;
+  background: var(--surface-card);
+  color: var(--text-muted);
+  transition: border-color 180ms var(--motion-bounce), color 180ms var(--motion-bounce), background-color 180ms var(--motion-bounce);
+}
+
+.device-card__remove::after {
+  display: none;
+}
+
+.device-card__remove svg {
+  width: 15px;
+  height: 15px;
+}
+
+.device-card__remove:hover {
+  border-color: #C4553F;
+  background: rgba(196, 85, 63, 0.12);
+  color: #E2705A;
+}
+
+.device-card__remove:active {
+  scale: 0.92;
 }
 
 .device-card__completion-flash {
@@ -1260,6 +1297,19 @@ textarea.field__control {
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+  }
+
+  .device-card__remove {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+
+  .device-card__surface {
+    min-height: 110px;
+    padding-right: 58px;
   }
 
   .filelist__remove {
