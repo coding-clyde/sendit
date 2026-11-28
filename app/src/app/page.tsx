@@ -12,6 +12,7 @@ type SignalMessage = {
   status?: string;
   confirmation?: string;
   message?: string;
+  transferId?: string;
   targetId?: string;
   packageId?: string;
   packages?: Array<{ id: string; package: OfflinePackage }>;
@@ -23,9 +24,9 @@ type SignalMessage = {
     message?: string;
   };
 };
-type OutgoingTransfer = { to: string; title: string; text: string; files: File[] };
+type OutgoingTransfer = { id: string; to: string; title: string; text: string; files: File[] };
 type OfflineFile = { name: string; mimeType: string; size: number; base64: string };
-type OfflinePackage = { title: string; text: string; files: OfflineFile[] };
+type OfflinePackage = { transferId: string; title: string; text: string; files: OfflineFile[] };
 type DeviceKind = "mobile" | "desktop";
 type FlightPlane = {
   id: number;
@@ -159,11 +160,11 @@ function AsciiBackground() {
           context.fillText(characters[index], x, y);
           if (cellEnergy >= 0.015) {
             context.globalAlpha = Math.min(1, cellEnergy);
-            context.fillStyle = "#D98A54";
+            context.fillStyle = "#F2F3F5";
             context.fillText(characters[index], x, y);
             context.globalAlpha = 1;
           }
-          if (animated) energy[index] *= 0.91;
+          if (animated) energy[index] *= 0.97;
         }
       }
     };
@@ -279,11 +280,12 @@ function DeviceCard({ device, kind, active, completionImpacted, completionNonce,
       <button
         type="button"
         className="device-card__surface"
+        aria-label={`Seleccionar a ${device.name}, @${device.id}`}
         aria-pressed={active}
         onClick={() => onSelect(device.id)}
       >
-        <span className="device-card__name">{device.name}</span>
-        <span className="device-card__id">{device.id}</span>
+        <span className="device-card__name">@{device.id}</span>
+        <span className="device-card__detail">{device.name}</span>
         <span key={completionNonce} className="device-card__completion-flash" aria-hidden="true" />
       </button>
       <button
@@ -302,24 +304,6 @@ function DeviceCard({ device, kind, active, completionImpacted, completionNonce,
   );
 }
 
-const idAdjectives = [
-  "brave", "bright", "calm", "clever", "cosmic", "crimson", "curious", "daring",
-  "electric", "gentle", "golden", "happy", "hidden", "lucky", "misty", "noble",
-  "quiet", "rapid", "silver", "solar", "swift", "tidy", "velvet", "wild",
-] as const;
-
-const idNames = [
-  "anchor", "badger", "beacon", "cactus", "comet", "coral", "dolphin", "eagle",
-  "falcon", "ferret", "fox", "hazel", "heron", "koala", "lantern", "lynx",
-  "maple", "moose", "otter", "panda", "penguin", "raven", "salmon", "walrus",
-] as const;
-
-function generateReadableId() {
-  const adjective = idAdjectives[Math.floor(Math.random() * idAdjectives.length)];
-  const name = idNames[Math.floor(Math.random() * idNames.length)];
-  return `${adjective}-${name}`;
-}
-
 function fromBase64Url(value: string) {
   const padding = "=".repeat((4 - (value.length % 4)) % 4);
   const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -328,10 +312,10 @@ function fromBase64Url(value: string) {
 
 export default function Home() {
   const [deviceId, setDeviceId] = useState("");
-  const [savedId, setSavedId] = useState("");
-  const [deviceSecret, setDeviceSecret] = useState("");
   const [deviceAlias, setDeviceAlias] = useState("");
   const [devicePin, setDevicePin] = useState("");
+  const [identityRevision, setIdentityRevision] = useState(0);
+  const [identityFeedback, setIdentityFeedback] = useState("");
   const [knownDevices, setKnownDevices] = useState<KnownDevice[]>([]);
   const [targetId, setTargetId] = useState("");
   const [deviceName, setDeviceName] = useState("");
@@ -370,11 +354,15 @@ export default function Home() {
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const pendingTransferRef = useRef<OutgoingTransfer | null>(null);
   const incomingFileRef = useRef<IncomingFile | null>(null);
+  const incomingTransferIdRef = useRef("");
+  const incomingTransferIgnoredRef = useRef(false);
+  const receivedTransferIdsRef = useRef(new Set<string>());
   const receivedBytesRef = useRef(0);
   const signalHandlerRef = useRef<(message: SignalMessage) => void>(() => undefined);
   const transferHandlerRef = useRef<(channel: RTCDataChannel) => Promise<void>>(async () => undefined);
   const relayFallbackTimerRef = useRef<number | null>(null);
   const relayFallbackUsedRef = useRef(false);
+  const relayFallbackHandlerRef = useRef<(targetId: string) => Promise<void>>(async () => undefined);
 
   const registerDeviceCard = useCallback((id: string, element: HTMLElement | null) => {
     deviceCardRefs.current[id] = element;
@@ -410,10 +398,26 @@ export default function Home() {
     await iceServersPromiseRef.current;
   }, []);
 
+  const confirmOutgoingTransfer = useCallback((transferId: string, viaRelay = false) => {
+    const pending = pendingTransferRef.current;
+    if (!pending || pending.id !== transferId) return;
+    pendingTransferRef.current = null;
+    relayFallbackUsedRef.current = true;
+    if (relayFallbackTimerRef.current) {
+      window.clearTimeout(relayFallbackTimerRef.current);
+      relayFallbackTimerRef.current = null;
+    }
+    setIsTransferActive(false);
+    setIsLargeTransfer(false);
+    setTransferProgress(100);
+    setTransferStatus(viaRelay ? "El usuario confirmó la recepción por relay." : "El usuario confirmó la recepción directa.");
+  }, []);
+
   const handleChannelMessage = useCallback((event: MessageEvent) => {
     if (typeof event.data !== "string") {
       const currentFile = incomingFileRef.current;
       if (currentFile) {
+        if (incomingTransferIgnoredRef.current || receivedTransferIdsRef.current.has(incomingTransferIdRef.current)) return;
         currentFile.chunks.push(event.data);
         receivedBytesRef.current += event.data.byteLength;
         setTransferProgress(Math.min(100, Math.round((receivedBytesRef.current / currentFile.size) * 100)));
@@ -424,6 +428,9 @@ export default function Home() {
     try {
       const message = JSON.parse(event.data);
       if (message.type === "transfer-start") {
+        incomingTransferIdRef.current = message.transferId || "";
+        incomingTransferIgnoredRef.current = Boolean(incomingTransferIdRef.current && receivedTransferIdsRef.current.has(incomingTransferIdRef.current));
+        if (incomingTransferIgnoredRef.current) return;
         setReceivedTitle(message.title || "Envío");
         setReceivedText(message.text || "");
         setReceivedFiles([]);
@@ -438,6 +445,10 @@ export default function Home() {
         receivedBytesRef.current = 0;
         setTransferProgress(0);
       } else if (message.type === "file-end" && incomingFileRef.current) {
+        if (incomingTransferIgnoredRef.current || receivedTransferIdsRef.current.has(incomingTransferIdRef.current)) {
+          incomingFileRef.current = null;
+          return;
+        }
         const incoming = incomingFileRef.current;
         const blob = new Blob(incoming.chunks, { type: incoming.mimeType });
         const receivedFile = {
@@ -449,12 +460,24 @@ export default function Home() {
         incomingFileRef.current = null;
         setTransferProgress(100);
       } else if (message.type === "transfer-end") {
+        if (!incomingTransferIgnoredRef.current && incomingTransferIdRef.current) {
+          receivedTransferIdsRef.current.add(incomingTransferIdRef.current);
+        }
+        setTransferProgress(100);
         setTransferStatus("Transferencia recibida. El contenido solo está en este navegador.");
+        const channel = channelRef.current;
+        if (incomingTransferIdRef.current && channel?.readyState === "open") {
+          channel.send(JSON.stringify({ type: "transfer-ack", transferId: incomingTransferIdRef.current }));
+        }
+        incomingTransferIdRef.current = "";
+        incomingTransferIgnoredRef.current = false;
+      } else if (message.type === "transfer-ack" && message.transferId) {
+        confirmOutgoingTransfer(message.transferId);
       }
     } catch {
       setError("Se recibió un mensaje de transferencia inválido.");
     }
-  }, []);
+  }, [confirmOutgoingTransfer]);
 
   const wireChannel = useCallback((channel: RTCDataChannel) => {
     channel.binaryType = "arraybuffer";
@@ -465,14 +488,21 @@ export default function Home() {
         window.clearTimeout(relayFallbackTimerRef.current);
         relayFallbackTimerRef.current = null;
       }
-      relayFallbackUsedRef.current = false;
       const pendingTransfer = pendingTransferRef.current;
-      if (pendingTransfer && pendingTransfer.to === activePeerIdRef.current) {
-        void transferHandlerRef.current(channel);
+      if (pendingTransfer && pendingTransfer.to === activePeerIdRef.current && !relayFallbackUsedRef.current) {
+        void transferHandlerRef.current(channel).catch(() => relayFallbackHandlerRef.current(pendingTransfer.to));
       }
     };
-    channel.onclose = () => setConnectionStatus("Conexión cerrada");
-    channel.onerror = () => setError("Falló el canal de transferencia.");
+    channel.onclose = () => {
+      setConnectionStatus("Conexión cerrada");
+      const pending = pendingTransferRef.current;
+      if (pending) void relayFallbackHandlerRef.current(pending.to);
+    };
+    channel.onerror = () => {
+      setError("Falló el canal P2P. Cambiando a relay...");
+      const pending = pendingTransferRef.current;
+      if (pending) void relayFallbackHandlerRef.current(pending.to);
+    };
     channel.onmessage = handleChannelMessage;
   }, [handleChannelMessage]);
 
@@ -502,6 +532,8 @@ export default function Home() {
         setConnectionStatus("Conectado directamente");
       } else if (["failed", "disconnected", "closed"].includes(peer.connectionState)) {
         setConnectionStatus("Conexión interrumpida");
+        const pending = pendingTransferRef.current;
+        if (pending) void relayFallbackHandlerRef.current(pending.to);
       }
     };
     peer.ondatachannel = (event) => {
@@ -521,6 +553,7 @@ export default function Home() {
     try {
       channel.send(JSON.stringify({
         type: "transfer-start",
+        transferId: transfer.id,
         title: transfer.title,
         text: transfer.text,
         totalBytes,
@@ -548,10 +581,15 @@ export default function Home() {
         channel.send(JSON.stringify({ type: "file-end" }));
       }
 
-      channel.send(JSON.stringify({ type: "transfer-end" }));
-      pendingTransferRef.current = null;
+      channel.send(JSON.stringify({ type: "transfer-end", transferId: transfer.id }));
       setTransferProgress(100);
-      setTransferStatus("Envío completado directamente al dispositivo.");
+      setTransferStatus("Enviado; esperando confirmación del usuario destino...");
+      if (relayFallbackTimerRef.current) window.clearTimeout(relayFallbackTimerRef.current);
+      relayFallbackTimerRef.current = window.setTimeout(() => {
+        if (pendingTransferRef.current?.id === transfer.id) {
+          void relayFallbackHandlerRef.current(transfer.to);
+        }
+      }, 6000);
     } finally {
       setIsTransferActive(false);
     }
@@ -571,7 +609,7 @@ export default function Home() {
       }
       files.push({ name: file.name, mimeType: file.type, size: file.size, base64: btoa(binary) });
     }
-    return { title: transfer.title, text: transfer.text, files };
+    return { transferId: transfer.id, title: transfer.title, text: transfer.text, files };
   }, []);
 
   const sendOfflinePackage = useCallback(async (targetId: string) => {
@@ -584,7 +622,13 @@ export default function Home() {
       return;
     }
     const packageData = await buildOfflinePackage(transfer);
+    if (pendingTransferRef.current?.id !== transfer.id) return;
     socket.send(JSON.stringify({ type: "offline-enqueue", targetId, package: packageData }));
+    relayFallbackUsedRef.current = true;
+    if (relayFallbackTimerRef.current) {
+      window.clearTimeout(relayFallbackTimerRef.current);
+      relayFallbackTimerRef.current = null;
+    }
   }, [buildOfflinePackage]);
 
   const sendRelayPackage = useCallback(async (targetId: string) => {
@@ -599,12 +643,29 @@ export default function Home() {
     }
     relayFallbackUsedRef.current = true;
     const packageData = await buildOfflinePackage(transfer);
+    if (pendingTransferRef.current?.id !== transfer.id) return;
     socket.send(JSON.stringify({ type: "relay-payload", targetId, payload: { package: packageData } }));
+    if (relayFallbackTimerRef.current) window.clearTimeout(relayFallbackTimerRef.current);
+    relayFallbackTimerRef.current = window.setTimeout(() => {
+      const current = pendingTransferRef.current;
+      if (current?.id === transfer.id) {
+        relayFallbackUsedRef.current = false;
+        void sendOfflinePackage(targetId).catch(() => setError("No se pudo guardar el envío offline."));
+      }
+    }, 6000);
   }, [buildOfflinePackage]);
 
+  useEffect(() => {
+    relayFallbackHandlerRef.current = sendRelayPackage;
+  }, [sendRelayPackage]);
+
   const applyOfflinePackage = useCallback((packageData: OfflinePackage) => {
+    if (packageData.transferId && receivedTransferIdsRef.current.has(packageData.transferId)) return;
+    if (packageData.transferId) receivedTransferIdsRef.current.add(packageData.transferId);
     setReceivedTitle(packageData.title || "Envío");
-    setReceivedText(packageData.text || "");
+    setReceivedText((current) => current && packageData.text
+      ? `${current}\n\n${packageData.text}`
+      : packageData.text || current);
     const restoredFiles = (packageData.files || []).map((file) => {
       const binary = atob(file.base64);
       const bytes = new Uint8Array(binary.length);
@@ -612,7 +673,7 @@ export default function Home() {
       const blob = new Blob([bytes], { type: file.mimeType || "application/octet-stream" });
       return { name: file.name, size: file.size, url: URL.createObjectURL(blob) };
     });
-    setReceivedFiles(restoredFiles);
+    setReceivedFiles((current) => [...current, ...restoredFiles]);
     setTransferProgress(100);
     setTransferStatus("Paquete recibido desde el buzón offline.");
   }, []);
@@ -631,17 +692,44 @@ export default function Home() {
 
     if (message.type === "relay-payload") {
       const packageData = message.payload?.package;
-      if (packageData) applyOfflinePackage(packageData);
-      setTransferStatus("Transferencia recibida por relay WebSocket.");
+      if (packageData) {
+        applyOfflinePackage(packageData);
+        const socket = websocketRef.current;
+        if (socket?.readyState === WebSocket.OPEN && message.from) {
+          socket.send(JSON.stringify({ type: "relay-ack", to: message.from, transferId: packageData.transferId }));
+        }
+        setTransferStatus("Paquete recibido por relay WebSocket.");
+      }
+      return;
+    }
+
+    if (message.type === "relay-ack" && message.transferId) {
+      confirmOutgoingTransfer(message.transferId, true);
       return;
     }
 
     if (message.type === "delivery") {
+      if (message.confirmation) {
+        const pending = pendingTransferRef.current;
+        pendingTransferRef.current = null;
+        setIsTransferActive(false);
+        setIsLargeTransfer(false);
+        setTransferProgress(100);
+        setTransferStatus(message.confirmation);
+        if (relayFallbackTimerRef.current) {
+          window.clearTimeout(relayFallbackTimerRef.current);
+          relayFallbackTimerRef.current = null;
+        }
+        if (pending) relayFallbackUsedRef.current = true;
+        return;
+      }
       if (message.status === "notified") {
         setTransferStatus("Envío guardado en buzón offline y aviso push enviado.");
       } else if (message.status === "offline") {
         setTransferStatus("Dispositivo desconectado. Guardando en buzón offline...");
-        if (message.to) void sendOfflinePackage(message.to);
+        if (message.to) void sendOfflinePackage(message.to).catch(() => setError("No se pudo guardar el envío offline."));
+      } else if (message.status === "delivered") {
+        setTransferStatus("Relay enviado. Esperando confirmación del usuario destino...");
 
       } else if (message.status === "too-large") {
         setError("El paquete supera el límite de 20 MB para el buzón offline.");
@@ -652,8 +740,20 @@ export default function Home() {
     }
 
     if (message.type === "relay-delivery") {
-      if (message.status === "delivered") setTransferStatus("Envío completado por relay WebSocket.");
-      if (message.status === "offline") setTransferStatus("El dispositivo no está conectado.");
+      if (message.status === "queued") {
+        pendingTransferRef.current = null;
+        if (relayFallbackTimerRef.current) {
+          window.clearTimeout(relayFallbackTimerRef.current);
+          relayFallbackTimerRef.current = null;
+        }
+        setIsTransferActive(false);
+        setIsLargeTransfer(false);
+        setTransferProgress(100);
+        setTransferStatus("Guardado en buzón offline; se entregará al conectar el usuario.");
+      }
+      if (message.status === "delivered") setTransferStatus("Relay enviado. Esperando confirmación del usuario destino...");
+      if (message.status === "offline" && message.targetId) void sendOfflinePackage(message.targetId);
+      if (message.status === "too-large") setError("El relay admite archivos de hasta 20 MB.");
       return;
     }
 
@@ -688,38 +788,27 @@ export default function Home() {
         setError(caught instanceof Error ? caught.message : "No se pudo negociar la conexión P2P.");
       }
     })();
-  }, [applyOfflinePackage, createPeer, ensureIceServers, sendOfflinePackage, sendSignal]);
+  }, [applyOfflinePackage, confirmOutgoingTransfer, createPeer, ensureIceServers, sendOfflinePackage, sendSignal]);
 
   useEffect(() => {
     signalHandlerRef.current = handleSignal;
   }, [handleSignal]);
 
   useEffect(() => {
-    let storedId = localStorage.getItem("sendit-device-id") || "";
-    let storedSecret = localStorage.getItem("sendit-device-secret") || "";
-
-    if (!storedSecret) {
-      storedSecret = typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-      localStorage.setItem("sendit-device-secret", storedSecret);
-    }
-
-    if (!storedId) {
-      storedId = generateReadableId();
-      localStorage.setItem("sendit-device-id", storedId);
-    }
-
-    startTransition(() => {
-      setSavedId(storedId);
-      setDeviceId(storedId);
-      setDeviceSecret(storedSecret);
-    });
-
     const storedAlias = localStorage.getItem("sendit-device-alias") || "";
     const storedPin = localStorage.getItem("sendit-device-pin") || "";
-    if (storedAlias) startTransition(() => setDeviceAlias(storedAlias));
-    if (storedPin) startTransition(() => setDevicePin(storedPin));
+    if (storedAlias && storedPin) {
+      const username = storedAlias.trim().toLowerCase();
+      startTransition(() => {
+        setDeviceAlias(username);
+        setDevicePin(storedPin);
+        setDeviceId(username);
+      });
+      localStorage.setItem("sendit-device-id", username);
+    } else {
+      localStorage.removeItem("sendit-device-id");
+    }
+    localStorage.removeItem("sendit-device-secret");
 
     try {
       const storedDevices = JSON.parse(localStorage.getItem("sendit-known-devices") || "[]");
@@ -735,6 +824,7 @@ export default function Home() {
   useEffect(() => {
     if (!deviceId) return;
     let disposed = false;
+    let registrationRejected = false;
     let reconnectTimer: number | undefined;
     let socket: WebSocket;
 
@@ -746,16 +836,30 @@ export default function Home() {
         socket.send(JSON.stringify({
           type: "register",
           deviceId,
-          deviceSecret,
-          alias: deviceAlias.trim() || undefined,
+          alias: deviceAlias.trim().toLowerCase(),
           pin: devicePin,
         }));
+        const pending = pendingTransferRef.current;
+        if (pending && channelRef.current?.readyState !== "open") {
+          relayFallbackUsedRef.current = false;
+          void relayFallbackHandlerRef.current(pending.to);
+        }
       };
       socket.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data) as SignalMessage;
-          if (message.type === "registered") setSignalStatus("En línea para señalización");
-          if (message.type === "error") setError(message.message || message.payload?.message || "El servidor rechazó la conexión de este dispositivo.");
+          if (message.type === "registered") {
+            setSignalStatus("Usuario en línea");
+            setIdentityFeedback(`@${deviceAlias} está conectado y listo para recibir.`);
+          }
+          if (message.type === "error") {
+            registrationRejected = true;
+            const messageText = message.message || message.payload?.message || "No se pudo registrar el usuario.";
+            setError(messageText);
+            setIdentityFeedback(messageText);
+            socket.close();
+            return;
+          }
           signalHandlerRef.current(message);
         } catch {
           setError("El servidor de señalización envió una respuesta inválida.");
@@ -763,7 +867,7 @@ export default function Home() {
       };
       socket.onerror = () => setSignalStatus("Sin conexión de señalización");
       socket.onclose = () => {
-        if (disposed) return;
+        if (disposed || registrationRejected) return;
         setSignalStatus("Reconectando señalización...");
         reconnectTimer = window.setTimeout(connect, 2500);
       };
@@ -776,16 +880,37 @@ export default function Home() {
       socket?.close();
       websocketRef.current = null;
     };
-  }, [deviceId, deviceSecret, deviceAlias, devicePin]);
+  }, [deviceId, identityRevision]);
+
+  useEffect(() => {
+    if (!deviceId || !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window) || Notification.permission !== "granted") return;
+    let disposed = false;
+    void (async () => {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration("/sw.js");
+        const subscription = await registration?.pushManager.getSubscription();
+        if (!subscription || disposed) return;
+        const response = await fetch(`${getSignalHttpUrl()}/push/subscribe`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deviceId, subscription: subscription.toJSON() }),
+        });
+        if (response.ok && !disposed) setNotificationStatus("Avisos activos en este usuario");
+      } catch {
+        if (!disposed) setNotificationStatus("Avisos pendientes de reconexión");
+      }
+    })();
+    return () => { disposed = true; };
+  }, [deviceId]);
 
   const addDevice = () => {
-    const id = targetId.trim();
-    if (!id || id === deviceId) {
-      setError("Introduce el ID de otro dispositivo.");
+    const id = targetId.trim().toLowerCase();
+    if (!/^[a-z0-9_-]{2,32}$/.test(id) || id === deviceId) {
+      setError("Introduce el nombre de usuario de otra persona.");
       return;
     }
     const next = [
-      { id, name: deviceName.trim() || `Dispositivo ${knownDevices.length + 1}` },
+      { id, name: deviceName.trim() || id },
       ...knownDevices.filter((device) => device.id !== id),
     ];
     setKnownDevices(next);
@@ -795,24 +920,28 @@ export default function Home() {
     setError("");
   };
 
-  const generateDeviceId = () => {
-    setError("El ID ya está fijado en este dispositivo. Puedes conservarlo o cambiarlo desde los datos locales.");
-  };
-
   const saveDeviceAlias = () => {
-    const alias = deviceAlias.trim();
-    if (!/^.{2,32}$/.test(alias)) {
-      setError("El alias debe tener entre 2 y 32 caracteres.");
+    const alias = deviceAlias.trim().toLowerCase();
+    if (!/^[a-z0-9_-]{2,32}$/.test(alias)) {
+      const feedback = "Usa 2-32 caracteres: letras, números, guion o guion bajo.";
+      setError(feedback);
+      setIdentityFeedback(feedback);
       return;
     }
     if (!/^\d{4}$/.test(devicePin)) {
-      setError("El PIN debe tener exactamente 4 dígitos.");
+      const feedback = "El PIN debe tener exactamente 4 dígitos.";
+      setError(feedback);
+      setIdentityFeedback(feedback);
       return;
     }
     localStorage.setItem("sendit-device-alias", alias);
     localStorage.setItem("sendit-device-pin", devicePin);
+    localStorage.setItem("sendit-device-id", alias);
+    setDeviceAlias(alias);
+    setDeviceId(alias);
+    setIdentityRevision((current) => current + 1);
     setError("");
-    setTransferStatus("Identidad ligera fijada con alias y PIN.");
+    setIdentityFeedback(`Usuario @${alias} guardado. Conectando...`);
   };
 
   const launchPaperPlanes = useCallback((recipientId: string, burst = false) => {
@@ -905,7 +1034,7 @@ export default function Home() {
     setError("");
     const recipientId = targetId.trim();
     if (!deviceId) {
-      setError("Genera primero el ID de este dispositivo.");
+      setError("Fija primero tu nombre de usuario en Destino.");
       return;
     }
     if (!recipientId || (!text.trim() && files.length === 0)) {
@@ -918,11 +1047,17 @@ export default function Home() {
     }
 
     pendingTransferRef.current = {
+      id: crypto.randomUUID(),
       to: recipientId,
       title: title.trim() || "Envío",
       text,
       files,
     };
+    relayFallbackUsedRef.current = false;
+    if (relayFallbackTimerRef.current) {
+      window.clearTimeout(relayFallbackTimerRef.current);
+      relayFallbackTimerRef.current = null;
+    }
     setTransferProgress(0);
     setTransferStatus("Buscando al dispositivo...");
 
@@ -961,7 +1096,7 @@ export default function Home() {
   const enableNotifications = async () => {
     try {
       if (!deviceId) {
-        throw new Error("Genera primero el ID de este dispositivo.");
+        throw new Error("Fija primero tu nombre de usuario en Destino.");
       }
       if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
         throw new Error("Este navegador no admite notificaciones push.");
@@ -1019,9 +1154,9 @@ export default function Home() {
           </svg>
           <span className="wordmark__text">SendIt!</span>
         </span>
-        <span className="status" data-live={deviceId ? signalStatus.startsWith("En línea") : false}>
+        <span className="status" data-live={deviceId ? signalStatus.includes("en línea") : false}>
           <span className="status__dot" />
-          {deviceId ? signalStatus : "Sin ID"}
+          {deviceId ? signalStatus : "Sin usuario"}
         </span>
       </header>
 
@@ -1032,7 +1167,7 @@ export default function Home() {
           <form ref={formRef} onSubmit={startTransfer} className="surface compose reveal reveal--3" data-view="send">
             {knownDevices.length > 0 ? (
               <div className="device-picker" aria-label="Seleccionar dispositivo de destino">
-                <span className="field__label">Dispositivo</span>
+                <span className="field__label">Usuarios</span>
                 <div className="device-picker__track">
                   {knownDevices.map((device) => {
                     const kind = deviceKindOverrides[device.id] ?? detectDeviceKind(device.name);
@@ -1111,39 +1246,34 @@ export default function Home() {
 
           <aside className="rail" data-view="devices">
             <div className="surface rail__block reveal reveal--4">
-              <h2 className="section-title">Dispositivo</h2>
-              <span className="device-identity-id" data-empty={!deviceId} aria-label="ID del dispositivo">
-                {deviceId || "Sin ID generado"}
+              <h2 className="section-title">Usuario</h2>
+              <span className="device-identity-id" data-empty={!deviceAlias} aria-label="Nombre de usuario">
+                {deviceAlias ? `@${deviceAlias}` : "Sin usuario fijado"}
               </span>
               <div className="field">
-                <label className="field__label" htmlFor="device-alias">Alias personalizado</label>
-                <input id="device-alias" className="field__control field__control--mono" value={deviceAlias} onChange={(event) => setDeviceAlias(event.target.value)} placeholder="clyde-pc" />
+                        <label className="field__label" htmlFor="device-alias">Nombre de usuario</label>
+                        <input id="device-alias" className="field__control field__control--mono" autoComplete="username" value={deviceAlias} onChange={(event) => { setDeviceAlias(event.target.value); setIdentityFeedback(""); }} placeholder="tu-usuario" />
               </div>
               <div className="field">
                 <label className="field__label" htmlFor="device-pin">PIN de 4 dígitos</label>
-                <input id="device-pin" className="field__control field__control--mono" type="password" inputMode="numeric" maxLength={4} value={devicePin} onChange={(event) => setDevicePin(event.target.value.replace(/[^0-9]/g, ""))} placeholder="1234" />
+                <input id="device-pin" className="field__control field__control--mono" type="password" inputMode="numeric" autoComplete="current-password" maxLength={4} value={devicePin} onChange={(event) => { setDevicePin(event.target.value.replace(/[^0-9]/g, "")); setIdentityFeedback(""); }} placeholder="PIN de 4 dígitos" />
               </div>
               <button type="button" className="btn btn--quiet btn--block" onClick={saveDeviceAlias}>Fijar identidad</button>
+              <p className="identity-feedback" role="status" aria-live="polite" data-visible={Boolean(identityFeedback)}>
+                {identityFeedback}
+              </p>
               <div className="field-row">
-                <button type="button" className="btn btn--quiet" onClick={generateDeviceId}>
-                  Fijado
-                </button>
-                <button type="button" className="btn btn--quiet" aria-label="Copiar ID de este dispositivo" disabled={!deviceId} onClick={() => void navigator.clipboard.writeText(deviceId)}>
-                  Copiar
+                <button type="button" className="btn btn--quiet" aria-label="Copiar nombre de usuario" disabled={!deviceAlias} onClick={() => void navigator.clipboard.writeText(deviceAlias)}>
+                  Copiar usuario
                 </button>
               </div>
-              {!deviceId && savedId ? (
-                <button type="button" className="btn btn--text" onClick={() => setDeviceId(savedId)}>
-                  Restaurar
-                </button>
-              ) : null}
             </div>
 
             <div className="surface rail__block reveal reveal--5">
               <h2 className="section-title">Destino</h2>
               <div className="field">
-                <label className="field__label" htmlFor="device-id">Indicativo</label>
-                <input id="device-id" className="field__control field__control--mono" value={targetId} onChange={(event) => setTargetId(event.target.value)} placeholder="otro-dispositivo" />
+                <label className="field__label" htmlFor="device-id">Usuario destinatario</label>
+                <input id="device-id" className="field__control field__control--mono" autoComplete="off" value={targetId} onChange={(event) => setTargetId(event.target.value.toLowerCase())} placeholder="usuario-destino" />
               </div>
               <div className="field">
                 <label className="field__label" htmlFor="device-name">Nombre</label>
