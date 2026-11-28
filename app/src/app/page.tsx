@@ -10,13 +10,22 @@ type SignalMessage = {
   from?: string;
   to?: string;
   status?: string;
+  confirmation?: string;
+  message?: string;
+  targetId?: string;
+  packageId?: string;
+  packages?: Array<{ id: string; package: OfflinePackage }>;
   payload?: {
-    kind: "offer" | "answer" | "candidate";
+    kind?: "offer" | "answer" | "candidate";
     description?: RTCSessionDescriptionInit;
     candidate?: RTCIceCandidateInit;
+    package?: OfflinePackage;
+    message?: string;
   };
 };
 type OutgoingTransfer = { to: string; title: string; text: string; files: File[] };
+type OfflineFile = { name: string; mimeType: string; size: number; base64: string };
+type OfflinePackage = { title: string; text: string; files: OfflineFile[] };
 type DeviceKind = "mobile" | "desktop";
 type FlightPlane = {
   id: number;
@@ -31,9 +40,13 @@ type FlightPlane = {
 };
 
 const configuredSignalUrl = process.env.NEXT_PUBLIC_SIGNAL_URL?.trim().replace(/\/$/, "") || "";
-const initialIceServers: RTCIceServer[] = process.env.NEXT_PUBLIC_STUN_URL
-  ? [{ urls: process.env.NEXT_PUBLIC_STUN_URL }]
-  : [];
+const initialIceServers: RTCIceServer[] = [{
+  urls: [
+    "stun:stun.l.google.com:19302",
+    "stun:stun1.l.google.com:19302",
+    "stun:global.stun.twilio.com:3478",
+  ],
+}];
 const chunkSize = 16 * 1024;
 const largeTransferBytes = 1024 * 1024;
 
@@ -98,27 +111,33 @@ function AsciiBackground() {
 
     const cellWidth = 14;
     const cellHeight = 18;
-    const cursorRadius = 120;
-    const watermark = "SENDIT // P2P // DIRECT // ";
-    const structuralGlyphs = "+:./*#%=";
-    const scrambleGlyphs = "@#%&*+=/<>~^?";
+    const glyphs = "01/\\|_-+*#%@&$<>{}[]:;09AFE";
     const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let width = 0;
     let height = 0;
     let columns = 0;
     let rows = 0;
-    let mouseX = -1000;
-    let mouseY = -1000;
+    let energy = new Float32Array(0);
+    let characters: string[] = [];
+    let previousPoint: { x: number; y: number } | null = null;
     let frame = 0;
     let animationFrame = 0;
     let running = false;
 
-    const baseCharacter = (column: number, row: number) => {
-      const index = row * columns + column;
-      const watermarkCharacter = watermark[index % watermark.length];
-      return watermarkCharacter === " "
-        ? structuralGlyphs[(index * 7 + row * 3 + column) % structuralGlyphs.length]
-        : watermarkCharacter;
+    const randomGlyph = () => glyphs[Math.floor(Math.random() * glyphs.length)];
+
+    const energize = (x: number, y: number) => {
+      const column = Math.floor(x / cellWidth);
+      const row = Math.floor(y / cellHeight);
+      for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+        for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+          const targetColumn = column + offsetX;
+          const targetRow = row + offsetY;
+          if (targetColumn < 0 || targetColumn >= columns || targetRow < 0 || targetRow >= rows) continue;
+          const index = targetRow * columns + targetColumn;
+          energy[index] = Math.max(energy[index], offsetX === 0 && offsetY === 0 ? 1 : 0.72);
+        }
+      }
     };
 
     const draw = (animated: boolean) => {
@@ -130,21 +149,21 @@ function AsciiBackground() {
         for (let column = 0; column < columns; column += 1) {
           const x = column * cellWidth;
           const y = row * cellHeight + cellHeight / 2;
-          const distance = Math.hypot(x + cellWidth / 2 - mouseX, y - mouseY);
-          const influence = Math.max(0, 1 - distance / cursorRadius);
-          let character = baseCharacter(column, row);
-          let color = "rgba(255, 255, 255, 0.065)";
+          const index = row * columns + column;
+          const cellEnergy = energy[index];
+          if (!characters[index]) characters[index] = randomGlyph();
+          if (animated && cellEnergy < 0.04 && frame % 4 === 0 && Math.random() < 0.018) characters[index] = randomGlyph();
+          if (cellEnergy >= 0.04 && animated && frame % 2 === 0) characters[index] = randomGlyph();
 
-          if (influence > 0) {
-            if (animated && frame % 3 === 0) {
-              character = scrambleGlyphs[Math.floor(Math.random() * scrambleGlyphs.length)];
-            }
-            const alpha = 0.065 + influence * (0.55 - 0.065);
-            color = `rgba(217, 138, 84, ${alpha})`;
+          context.fillStyle = "#181C26";
+          context.fillText(characters[index], x, y);
+          if (cellEnergy >= 0.015) {
+            context.globalAlpha = Math.min(1, cellEnergy);
+            context.fillStyle = "#D98A54";
+            context.fillText(characters[index], x, y);
+            context.globalAlpha = 1;
           }
-
-          context.fillStyle = color;
-          context.fillText(character, x, y);
+          if (animated) energy[index] *= 0.91;
         }
       }
     };
@@ -160,6 +179,8 @@ function AsciiBackground() {
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       columns = Math.ceil(width / cellWidth);
       rows = Math.ceil(height / cellHeight);
+      energy = new Float32Array(columns * rows);
+      characters = Array.from({ length: columns * rows }, randomGlyph);
       if (motionQuery.matches) draw(false);
     };
 
@@ -182,8 +203,22 @@ function AsciiBackground() {
     };
 
     const handlePointerMove = (event: PointerEvent) => {
-      mouseX = event.clientX;
-      mouseY = event.clientY;
+      const currentPoint = { x: event.clientX, y: event.clientY };
+      if (previousPoint) {
+        const distance = Math.hypot(currentPoint.x - previousPoint.x, currentPoint.y - previousPoint.y);
+        const steps = Math.max(1, Math.ceil(distance / (cellWidth * 0.45)));
+        for (let step = 0; step <= steps; step += 1) {
+          const amount = step / steps;
+          energize(
+            previousPoint.x + (currentPoint.x - previousPoint.x) * amount,
+            previousPoint.y + (currentPoint.y - previousPoint.y) * amount,
+          );
+        }
+      } else {
+        energize(currentPoint.x, currentPoint.y);
+      }
+      previousPoint = currentPoint;
+      if (motionQuery.matches) draw(false);
     };
 
     const handleMotionChange = (event: MediaQueryListEvent) => {
@@ -198,6 +233,8 @@ function AsciiBackground() {
     resize();
     window.addEventListener("resize", resize);
     window.addEventListener("pointermove", handlePointerMove, { passive: true });
+    const handlePointerLeave = () => { previousPoint = null; };
+    window.addEventListener("pointerleave", handlePointerLeave);
     motionQuery.addEventListener("change", handleMotionChange);
     if (motionQuery.matches) draw(false);
     else start();
@@ -206,6 +243,7 @@ function AsciiBackground() {
       stop();
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerleave", handlePointerLeave);
       motionQuery.removeEventListener("change", handleMotionChange);
     };
   }, []);
@@ -217,8 +255,6 @@ type DeviceCardProps = {
   device: KnownDevice;
   kind: DeviceKind;
   active: boolean;
-  impacted: boolean;
-  impactNonce: number;
   completionImpacted: boolean;
   completionNonce: number;
   onSelect: (id: string) => void;
@@ -226,7 +262,7 @@ type DeviceCardProps = {
   onRegister: (id: string, element: HTMLElement | null) => void;
 };
 
-function DeviceCard({ device, kind, active, impacted, impactNonce, completionImpacted, completionNonce, onSelect, onToggleKind, onRegister }: DeviceCardProps) {
+function DeviceCard({ device, kind, active, completionImpacted, completionNonce, onSelect, onToggleKind, onRegister }: DeviceCardProps) {
   const cardRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -239,32 +275,29 @@ function DeviceCard({ device, kind, active, impacted, impactNonce, completionImp
       ref={cardRef}
       className={`device-card ${completionImpacted ? "device-card--shake" : ""}`}
       data-active={active}
-      data-impact={impacted}
     >
-      <div className="device-card__surface">
-        <button
-          type="button"
-          className="device-card__select"
-          aria-pressed={active}
-          onClick={() => onSelect(device.id)}
-        >
-          <span className="device-card__name">{device.name}</span>
-          <span className="device-card__id">{device.id}</span>
-        </button>
-        <button
-          type="button"
-          className="device-card__icon"
-          aria-label={`Cambiar icono de ${device.name}`}
-          title="Cambiar tipo"
-          onClick={() => onToggleKind(device.id, kind)}
-        >
-          <DeviceKindIcon kind={kind} />
-        </button>
-        <span className="device-card__indicator" aria-hidden="true" />
-        <span className="device-card__selected-ring" aria-hidden="true" />
-        <span key={impactNonce} className="device-card__flash" aria-hidden="true" />
+      <button
+        type="button"
+        className="device-card__surface"
+        aria-pressed={active}
+        onClick={() => onSelect(device.id)}
+      >
+        <span className="device-card__name">{device.name}</span>
+        <span className="device-card__id">{device.id}</span>
         <span key={completionNonce} className="device-card__completion-flash" aria-hidden="true" />
-      </div>
+      </button>
+      <button
+        type="button"
+        className="device-card__icon"
+        aria-label={`Cambiar tipo de ${device.name} a ${kind === "mobile" ? "ordenador" : "móvil"}`}
+        title={`Cambiar a ${kind === "mobile" ? "ordenador" : "móvil"}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onToggleKind(device.id, kind);
+        }}
+      >
+        <DeviceKindIcon kind={kind} />
+      </button>
     </article>
   );
 }
@@ -296,6 +329,9 @@ function fromBase64Url(value: string) {
 export default function Home() {
   const [deviceId, setDeviceId] = useState("");
   const [savedId, setSavedId] = useState("");
+  const [deviceSecret, setDeviceSecret] = useState("");
+  const [deviceAlias, setDeviceAlias] = useState("");
+  const [devicePin, setDevicePin] = useState("");
   const [knownDevices, setKnownDevices] = useState<KnownDevice[]>([]);
   const [targetId, setTargetId] = useState("");
   const [deviceName, setDeviceName] = useState("");
@@ -318,7 +354,6 @@ export default function Home() {
   const [isTransferActive, setIsTransferActive] = useState(false);
   const [isLargeTransfer, setIsLargeTransfer] = useState(false);
   const [flightPlanes, setFlightPlanes] = useState<FlightPlane[]>([]);
-  const [deviceImpact, setDeviceImpact] = useState<{ deviceId: string; nonce: number } | null>(null);
   const [completionImpact, setCompletionImpact] = useState<{ deviceId: string; nonce: number } | null>(null);
 
   const sendButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -326,7 +361,6 @@ export default function Home() {
   const iceServersRef = useRef<RTCIceServer[]>(initialIceServers);
   const iceServersPromiseRef = useRef<Promise<void> | null>(null);
   const flightIdRef = useRef(0);
-  const impactNonceRef = useRef(0);
   const completionNonceRef = useRef(0);
   const flightTimersRef = useRef<number[]>([]);
   const websocketRef = useRef<WebSocket | null>(null);
@@ -339,6 +373,8 @@ export default function Home() {
   const receivedBytesRef = useRef(0);
   const signalHandlerRef = useRef<(message: SignalMessage) => void>(() => undefined);
   const transferHandlerRef = useRef<(channel: RTCDataChannel) => Promise<void>>(async () => undefined);
+  const relayFallbackTimerRef = useRef<number | null>(null);
+  const relayFallbackUsedRef = useRef(false);
 
   const registerDeviceCard = useCallback((id: string, element: HTMLElement | null) => {
     deviceCardRefs.current[id] = element;
@@ -361,7 +397,7 @@ export default function Home() {
 
   const ensureIceServers = useCallback(async () => {
     if (!iceServersPromiseRef.current) {
-      iceServersPromiseRef.current = fetch(`${getSignalHttpUrl()}/ice-servers`, { cache: "no-store" })
+      iceServersPromiseRef.current = fetch(`${getSignalHttpUrl()}/api/ice-config`, { cache: "no-store" })
         .then(async (response) => {
           if (!response.ok) throw new Error("ICE configuration unavailable");
           const result = await response.json() as { iceServers?: RTCIceServer[] };
@@ -425,6 +461,11 @@ export default function Home() {
     channel.bufferedAmountLowThreshold = 256 * 1024;
     channel.onopen = () => {
       setConnectionStatus("Conectado directamente");
+      if (relayFallbackTimerRef.current) {
+        window.clearTimeout(relayFallbackTimerRef.current);
+        relayFallbackTimerRef.current = null;
+      }
+      relayFallbackUsedRef.current = false;
       const pendingTransfer = pendingTransferRef.current;
       if (pendingTransfer && pendingTransfer.to === activePeerIdRef.current) {
         void transferHandlerRef.current(channel);
@@ -520,13 +561,99 @@ export default function Home() {
     transferHandlerRef.current = sendTransfer;
   }, [sendTransfer]);
 
+  const buildOfflinePackage = useCallback(async (transfer: OutgoingTransfer): Promise<OfflinePackage> => {
+    const files: OfflineFile[] = [];
+    for (const file of transfer.files) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+      }
+      files.push({ name: file.name, mimeType: file.type, size: file.size, base64: btoa(binary) });
+    }
+    return { title: transfer.title, text: transfer.text, files };
+  }, []);
+
+  const sendOfflinePackage = useCallback(async (targetId: string) => {
+    const transfer = pendingTransferRef.current;
+    const socket = websocketRef.current;
+    if (!transfer || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const totalBytes = transfer.files.reduce((sum, file) => sum + file.size, 0);
+    if (totalBytes > 20 * 1024 * 1024) {
+      setError("El buzón offline admite archivos de hasta 20 MB.");
+      return;
+    }
+    const packageData = await buildOfflinePackage(transfer);
+    socket.send(JSON.stringify({ type: "offline-enqueue", targetId, package: packageData }));
+  }, [buildOfflinePackage]);
+
+  const sendRelayPackage = useCallback(async (targetId: string) => {
+    if (relayFallbackUsedRef.current) return;
+    const transfer = pendingTransferRef.current;
+    const socket = websocketRef.current;
+    if (!transfer || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const totalBytes = transfer.files.reduce((sum, file) => sum + file.size, 0);
+    if (totalBytes > 20 * 1024 * 1024) {
+      setError("El relay admite archivos de hasta 20 MB.");
+      return;
+    }
+    relayFallbackUsedRef.current = true;
+    const packageData = await buildOfflinePackage(transfer);
+    socket.send(JSON.stringify({ type: "relay-payload", targetId, payload: { package: packageData } }));
+  }, [buildOfflinePackage]);
+
+  const applyOfflinePackage = useCallback((packageData: OfflinePackage) => {
+    setReceivedTitle(packageData.title || "Envío");
+    setReceivedText(packageData.text || "");
+    const restoredFiles = (packageData.files || []).map((file) => {
+      const binary = atob(file.base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      const blob = new Blob([bytes], { type: file.mimeType || "application/octet-stream" });
+      return { name: file.name, size: file.size, url: URL.createObjectURL(blob) };
+    });
+    setReceivedFiles(restoredFiles);
+    setTransferProgress(100);
+    setTransferStatus("Paquete recibido desde el buzón offline.");
+  }, []);
+
   const handleSignal = useCallback((message: SignalMessage) => {
+    if (message.type === "offline-deliver") {
+      for (const item of message.packages || []) {
+        applyOfflinePackage(item.package);
+        const socket = websocketRef.current;
+        if (socket?.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: "offline-ack", packageId: item.id }));
+        }
+      }
+      return;
+    }
+
+    if (message.type === "relay-payload") {
+      const packageData = message.payload?.package;
+      if (packageData) applyOfflinePackage(packageData);
+      setTransferStatus("Transferencia recibida por relay WebSocket.");
+      return;
+    }
+
     if (message.type === "delivery") {
       if (message.status === "notified") {
-        setTransferStatus("El dispositivo está desconectado. Se envió un aviso push; el contenido no se almacena ni se entrega hasta que vuelva a conectarse.");
+        setTransferStatus("Envío guardado en buzón offline y aviso push enviado.");
       } else if (message.status === "offline") {
-        setTransferStatus("El dispositivo no está conectado y no tiene push activo.");
+        setTransferStatus("Dispositivo desconectado. Guardando en buzón offline...");
+        if (message.to) void sendOfflinePackage(message.to);
+
+      } else if (message.status === "too-large") {
+        setError("El paquete supera el límite de 20 MB para el buzón offline.");
+      } else if (message.status === "online") {
+        setTransferStatus("Dispositivo conectado. Preparando transferencia directa...");
       }
+      return;
+    }
+
+    if (message.type === "relay-delivery") {
+      if (message.status === "delivered") setTransferStatus("Envío completado por relay WebSocket.");
+      if (message.status === "offline") setTransferStatus("El dispositivo no está conectado.");
       return;
     }
 
@@ -561,17 +688,38 @@ export default function Home() {
         setError(caught instanceof Error ? caught.message : "No se pudo negociar la conexión P2P.");
       }
     })();
-  }, [createPeer, ensureIceServers, sendSignal]);
+  }, [applyOfflinePackage, createPeer, ensureIceServers, sendOfflinePackage, sendSignal]);
 
   useEffect(() => {
     signalHandlerRef.current = handleSignal;
   }, [handleSignal]);
 
   useEffect(() => {
-    const storedId = localStorage.getItem("sendit-device-id");
-    if (storedId) {
-      startTransition(() => setSavedId(storedId));
+    let storedId = localStorage.getItem("sendit-device-id") || "";
+    let storedSecret = localStorage.getItem("sendit-device-secret") || "";
+
+    if (!storedSecret) {
+      storedSecret = typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      localStorage.setItem("sendit-device-secret", storedSecret);
     }
+
+    if (!storedId) {
+      storedId = generateReadableId();
+      localStorage.setItem("sendit-device-id", storedId);
+    }
+
+    startTransition(() => {
+      setSavedId(storedId);
+      setDeviceId(storedId);
+      setDeviceSecret(storedSecret);
+    });
+
+    const storedAlias = localStorage.getItem("sendit-device-alias") || "";
+    const storedPin = localStorage.getItem("sendit-device-pin") || "";
+    if (storedAlias) startTransition(() => setDeviceAlias(storedAlias));
+    if (storedPin) startTransition(() => setDevicePin(storedPin));
 
     try {
       const storedDevices = JSON.parse(localStorage.getItem("sendit-known-devices") || "[]");
@@ -595,13 +743,19 @@ export default function Home() {
       socket = new WebSocket(getSignalWebSocketUrl());
       websocketRef.current = socket;
       socket.onopen = () => {
-        socket.send(JSON.stringify({ type: "register", deviceId }));
+        socket.send(JSON.stringify({
+          type: "register",
+          deviceId,
+          deviceSecret,
+          alias: deviceAlias.trim() || undefined,
+          pin: devicePin,
+        }));
       };
       socket.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data) as SignalMessage;
           if (message.type === "registered") setSignalStatus("En línea para señalización");
-          if (message.type === "error") setError("El servidor rechazó la conexión de este dispositivo.");
+          if (message.type === "error") setError(message.message || message.payload?.message || "El servidor rechazó la conexión de este dispositivo.");
           signalHandlerRef.current(message);
         } catch {
           setError("El servidor de señalización envió una respuesta inválida.");
@@ -622,7 +776,7 @@ export default function Home() {
       socket?.close();
       websocketRef.current = null;
     };
-  }, [deviceId]);
+  }, [deviceId, deviceSecret, deviceAlias, devicePin]);
 
   const addDevice = () => {
     const id = targetId.trim();
@@ -642,11 +796,23 @@ export default function Home() {
   };
 
   const generateDeviceId = () => {
-    const id = generateReadableId();
-    setDeviceId(id);
-    setSavedId(id);
-    localStorage.setItem("sendit-device-id", id);
+    setError("El ID ya está fijado en este dispositivo. Puedes conservarlo o cambiarlo desde los datos locales.");
+  };
+
+  const saveDeviceAlias = () => {
+    const alias = deviceAlias.trim();
+    if (!/^.{2,32}$/.test(alias)) {
+      setError("El alias debe tener entre 2 y 32 caracteres.");
+      return;
+    }
+    if (!/^\d{4}$/.test(devicePin)) {
+      setError("El PIN debe tener exactamente 4 dígitos.");
+      return;
+    }
+    localStorage.setItem("sendit-device-alias", alias);
+    localStorage.setItem("sendit-device-pin", devicePin);
     setError("");
+    setTransferStatus("Identidad ligera fijada con alias y PIN.");
   };
 
   const launchPaperPlanes = useCallback((recipientId: string, burst = false) => {
@@ -686,35 +852,19 @@ export default function Home() {
         setFlightPlanes((current) => [...current, plane]);
         const impactTimer = window.setTimeout(() => {
           setFlightPlanes((current) => current.filter((item) => item.id !== plane.id));
-          impactNonceRef.current += 1;
-          const nonce = impactNonceRef.current;
-          setDeviceImpact({ deviceId: recipientId, nonce });
-          const clearTimer = window.setTimeout(() => {
-            setDeviceImpact((current) => current?.nonce === nonce ? null : current);
-          }, 720);
-          flightTimersRef.current.push(clearTimer);
+          completionNonceRef.current += 1;
+          const completionNonce = completionNonceRef.current;
+          setCompletionImpact({ deviceId: recipientId, nonce: completionNonce });
+          const completionTimer = window.setTimeout(() => {
+            setCompletionImpact((current) => current?.nonce === completionNonce ? null : current);
+          }, 550);
+          flightTimersRef.current.push(completionTimer);
         }, duration);
         flightTimersRef.current.push(impactTimer);
       }, delay);
       flightTimersRef.current.push(timer);
     }
   }, []);
-
-  useEffect(() => {
-    const recipientId = targetId.trim();
-    if (transferProgress !== 100 || !recipientId) return;
-
-    completionNonceRef.current += 1;
-    const nonce = completionNonceRef.current;
-    setCompletionImpact({ deviceId: recipientId, nonce });
-    const clearTimer = window.setTimeout(() => {
-      setCompletionImpact((current) => current?.nonce === nonce ? null : current);
-    }, 600);
-    return () => {
-      window.clearTimeout(clearTimer);
-      setCompletionImpact((current) => current?.nonce === nonce ? null : current);
-    };
-  }, [targetId, transferProgress]);
 
   useEffect(() => {
     if (!isTransferActive || !isLargeTransfer) return;
@@ -728,6 +878,7 @@ export default function Home() {
     return () => {
       flightTimersRef.current.forEach((timer) => window.clearTimeout(timer));
       flightTimersRef.current = [];
+      if (relayFallbackTimerRef.current) window.clearTimeout(relayFallbackTimerRef.current);
     };
   }, []);
 
@@ -793,11 +944,17 @@ export default function Home() {
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
       sendSignal(recipientId, { kind: "offer", description: peer.localDescription?.toJSON() });
-      setTransferStatus("Esperando conexión directa. Si el dispositivo está desconectado solo podrá recibir un aviso, no el archivo.");
+      relayFallbackUsedRef.current = false;
+      if (relayFallbackTimerRef.current) window.clearTimeout(relayFallbackTimerRef.current);
+      relayFallbackTimerRef.current = window.setTimeout(() => {
+        void sendRelayPackage(recipientId);
+      }, 4000);
+      setTransferStatus("Esperando conexión directa. Se activará el relay automáticamente si falla.");
     } catch (caught) {
       setIsTransferActive(false);
       setIsLargeTransfer(false);
-      setError(caught instanceof Error ? caught.message : "No se pudo iniciar el envío.");
+      await sendRelayPackage(recipientId);
+      setError(caught instanceof Error ? caught.message : "No se pudo iniciar el WebRTC; se intentó el relay.");
     }
   };
 
@@ -879,7 +1036,6 @@ export default function Home() {
                 <div className="device-picker__track">
                   {knownDevices.map((device) => {
                     const kind = deviceKindOverrides[device.id] ?? detectDeviceKind(device.name);
-                    const impacted = deviceImpact?.deviceId === device.id;
                     const completionImpacted = completionImpact?.deviceId === device.id;
                     return (
                       <DeviceCard
@@ -887,8 +1043,6 @@ export default function Home() {
                         device={device}
                         kind={kind}
                         active={targetId === device.id}
-                        impacted={impacted}
-                        impactNonce={impacted ? deviceImpact?.nonce ?? 0 : 0}
                         completionImpacted={completionImpacted}
                         completionNonce={completionImpacted ? completionImpact?.nonce ?? 0 : 0}
                         onSelect={setTargetId}
@@ -926,6 +1080,17 @@ export default function Home() {
                     <li key={`${file.name}-${index}`}>
                       <span>{file.name}</span>
                       <span>{(file.size / 1024 / 1024).toFixed(1)} MB</span>
+                      <button
+                        type="button"
+                        className="filelist__remove"
+                        aria-label={`Eliminar archivo ${file.name}`}
+                        title={`Eliminar ${file.name}`}
+                        onClick={() => setFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5 5 19" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                        </svg>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -950,11 +1115,20 @@ export default function Home() {
               <span className="device-identity-id" data-empty={!deviceId} aria-label="ID del dispositivo">
                 {deviceId || "Sin ID generado"}
               </span>
+              <div className="field">
+                <label className="field__label" htmlFor="device-alias">Alias personalizado</label>
+                <input id="device-alias" className="field__control field__control--mono" value={deviceAlias} onChange={(event) => setDeviceAlias(event.target.value)} placeholder="clyde-pc" />
+              </div>
+              <div className="field">
+                <label className="field__label" htmlFor="device-pin">PIN de 4 dígitos</label>
+                <input id="device-pin" className="field__control field__control--mono" type="password" inputMode="numeric" maxLength={4} value={devicePin} onChange={(event) => setDevicePin(event.target.value.replace(/[^0-9]/g, ""))} placeholder="1234" />
+              </div>
+              <button type="button" className="btn btn--quiet btn--block" onClick={saveDeviceAlias}>Fijar identidad</button>
               <div className="field-row">
                 <button type="button" className="btn btn--quiet" onClick={generateDeviceId}>
-                  {deviceId ? "Nuevo" : "Generar"}
+                  Fijado
                 </button>
-                <button type="button" className="btn btn--quiet" disabled={!deviceId} onClick={() => void navigator.clipboard.writeText(deviceId)}>
+                <button type="button" className="btn btn--quiet" aria-label="Copiar ID de este dispositivo" disabled={!deviceId} onClick={() => void navigator.clipboard.writeText(deviceId)}>
                   Copiar
                 </button>
               </div>
@@ -1072,6 +1246,7 @@ export default function Home() {
               "--target-x": `${plane.targetX}px`,
               "--target-y": `${plane.targetY}px`,
               "--angle": `${plane.angle}deg`,
+              "--flight-path": `path("M ${plane.startX} ${plane.startY} Q ${plane.midX} ${plane.midY - 35} ${plane.targetX} ${plane.targetY}")`,
               "--flight-duration": `${plane.duration}ms`,
             } as CSSProperties}
           >
