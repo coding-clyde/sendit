@@ -16,6 +16,11 @@ export const metadata: Metadata = {
   title: "SendIt!",
   description: "Envía texto y archivos directamente entre tus dispositivos con WebRTC.",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: "/icon.svg",
+    shortcut: "/icon.svg",
+    apple: "/icon.svg",
+  },
 };
 
 export const viewport: Viewport = {
