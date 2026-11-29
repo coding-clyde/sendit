@@ -129,16 +129,25 @@ function AsciiBackground() {
 
     const randomGlyph = () => glyphs[Math.floor(Math.random() * glyphs.length)];
 
-    const energize = (x: number, y: number) => {
+    const trailLifetime = 620;
+    const maxTrailRadius = 3.8;
+    let trail: Array<{ x: number; y: number; born: number }> = [];
+
+    const energize = (x: number, y: number, radius: number, strength: number) => {
       const column = Math.floor(x / cellWidth);
       const row = Math.floor(y / cellHeight);
-      for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
-        for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+      const reach = Math.ceil(radius);
+      const radiusSquared = radius * radius;
+      for (let offsetY = -reach; offsetY <= reach; offsetY += 1) {
+        for (let offsetX = -reach; offsetX <= reach; offsetX += 1) {
+          const distanceSquared = offsetX * offsetX + offsetY * offsetY;
+          if (distanceSquared > radiusSquared) continue;
           const targetColumn = column + offsetX;
           const targetRow = row + offsetY;
           if (targetColumn < 0 || targetColumn >= columns || targetRow < 0 || targetRow >= rows) continue;
+          const falloff = 1 - distanceSquared / radiusSquared;
           const index = targetRow * columns + targetColumn;
-          energy[index] = Math.max(energy[index], offsetX === 0 && offsetY === 0 ? 1 : 0.72);
+          energy[index] = Math.max(energy[index], strength * falloff);
         }
       }
     };
@@ -190,6 +199,14 @@ function AsciiBackground() {
     const animate = () => {
       if (!running) return;
       frame += 1;
+      const now = performance.now();
+      trail = trail.filter((point) => now - point.born < trailLifetime);
+      for (const point of trail) {
+        const age = (now - point.born) / trailLifetime;
+        const radius = maxTrailRadius * (1 - age) ** 1.35;
+        if (radius < 0.5) continue;
+        energize(point.x, point.y, radius, (1 - age) ** 0.9);
+      }
       draw(true);
       animationFrame = window.requestAnimationFrame(animate);
     };
@@ -207,21 +224,27 @@ function AsciiBackground() {
 
     const handlePointerMove = (event: PointerEvent) => {
       const currentPoint = { x: event.clientX, y: event.clientY };
+      const now = performance.now();
       if (previousPoint) {
         const distance = Math.hypot(currentPoint.x - previousPoint.x, currentPoint.y - previousPoint.y);
         const steps = Math.max(1, Math.ceil(distance / (cellWidth * 0.45)));
         for (let step = 0; step <= steps; step += 1) {
           const amount = step / steps;
-          energize(
-            previousPoint.x + (currentPoint.x - previousPoint.x) * amount,
-            previousPoint.y + (currentPoint.y - previousPoint.y) * amount,
-          );
+          trail.push({
+            x: previousPoint.x + (currentPoint.x - previousPoint.x) * amount,
+            y: previousPoint.y + (currentPoint.y - previousPoint.y) * amount,
+            born: now,
+          });
         }
       } else {
-        energize(currentPoint.x, currentPoint.y);
+        trail.push({ x: currentPoint.x, y: currentPoint.y, born: now });
       }
+      if (trail.length > 900) trail = trail.slice(-900);
       previousPoint = currentPoint;
-      if (motionQuery.matches) draw(false);
+      if (motionQuery.matches) {
+        energize(currentPoint.x, currentPoint.y, maxTrailRadius, 1);
+        draw(false);
+      }
     };
 
     const handleMotionChange = (event: MediaQueryListEvent) => {
@@ -236,7 +259,7 @@ function AsciiBackground() {
     resize();
     window.addEventListener("resize", resize);
     window.addEventListener("pointermove", handlePointerMove, { passive: true });
-    const handlePointerLeave = () => { previousPoint = null; };
+    const handlePointerLeave = () => { previousPoint = null; trail = []; };
     window.addEventListener("pointerleave", handlePointerLeave);
     motionQuery.addEventListener("change", handleMotionChange);
     if (motionQuery.matches) draw(false);
