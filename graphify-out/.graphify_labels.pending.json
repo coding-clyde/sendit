@@ -1,0 +1,22 @@
+{
+  "0": "package.json",
+  "1": "page.tsx",
+  "2": "server.mjs",
+  "3": "signaling-server.mjs",
+  "4": "environment",
+  "5": "caddy",
+  "6": "tauri.conf.json",
+  "7": "compilerOptions",
+  "8": "next",
+  "9": "Revisión de SendIt! (sendit.qd.je)",
+  "10": "SendIt! - Handoff",
+  "11": "scripts",
+  "12": "createSignalingService",
+  "13": "README.md",
+  "14": "AGENTS.md",
+  "15": "lib.rs",
+  "16": "main.rs",
+  "17": "copilot-instructions.md",
+  "18": "sw.js",
+  "19": "sendit"
+}

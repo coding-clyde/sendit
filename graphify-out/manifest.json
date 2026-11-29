@@ -1,0 +1,182 @@
+{
+  "app/docker-compose.yml": {
+    "mtime": 1794691394.011737,
+    "seen": 1795942263.153765,
+    "ast_hash": "0800756702563220974b0b44d5cf4b4b",
+    "semantic_hash": ""
+  },
+  "app/eslint.config.mjs": {
+    "mtime": 1794411430.32656,
+    "seen": 1795942263.1537724,
+    "ast_hash": "dfa1f5f6a7037bf39dc510f30b180002",
+    "semantic_hash": ""
+  },
+  "app/next.config.ts": {
+    "mtime": 1794411874.9856665,
+    "seen": 1795942263.1537764,
+    "ast_hash": "71c8377d209d9cad187f178a6f29aada",
+    "semantic_hash": ""
+  },
+  "app/package.json": {
+    "mtime": 1794691045.3570757,
+    "seen": 1795942263.1537793,
+    "ast_hash": "941a585038573cf5ab002735720aa9e7",
+    "semantic_hash": ""
+  },
+  "app/public/sw.js": {
+    "mtime": 1794497318.2060723,
+    "seen": 1795942263.1537817,
+    "ast_hash": "d68da9cd3df6aa12f1841061d30eec9f",
+    "semantic_hash": ""
+  },
+  "app/scripts/server.mjs": {
+    "mtime": 1795858644.187769,
+    "seen": 1795942263.153784,
+    "ast_hash": "f3673b3e7716e9afb4eed9ff2a13d296",
+    "semantic_hash": ""
+  },
+  "app/scripts/signaling-entry.mjs": {
+    "mtime": 1794691045.3663168,
+    "seen": 1795942263.1537862,
+    "ast_hash": "b3ecd8310f2ecf41adc5762e73402236",
+    "semantic_hash": ""
+  },
+  "app/scripts/signaling-server.mjs": {
+    "mtime": 1794497903.551612,
+    "seen": 1795942263.153788,
+    "ast_hash": "922b3c9779bcd6ab75b0d0269d01d8f1",
+    "semantic_hash": ""
+  },
+  "app/scripts/signaling.mjs": {
+    "mtime": 1794691045.3570757,
+    "seen": 1795942263.15379,
+    "ast_hash": "ac6153d1394469a50c21a9d6435f2bfb",
+    "semantic_hash": ""
+  },
+  "app/src-tauri/Cargo.toml": {
+    "mtime": 1794411789.0580842,
+    "seen": 1795942263.1537917,
+    "ast_hash": "c8d3ea0792a727d4d7f52031c0e9f18f",
+    "semantic_hash": ""
+  },
+  "app/src-tauri/src/lib.rs": {
+    "mtime": 1794411820.1330335,
+    "seen": 1795942263.1537938,
+    "ast_hash": "d3c0afaef59beb2bb1ca16a273d9401a",
+    "semantic_hash": ""
+  },
+  "app/src-tauri/src/main.rs": {
+    "mtime": 1794411820.132751,
+    "seen": 1795942263.153796,
+    "ast_hash": "00411748f7825e7fbb377f871eb8a250",
+    "semantic_hash": ""
+  },
+  "app/src-tauri/tauri.conf.json": {
+    "mtime": 1794411789.0576937,
+    "seen": 1795942263.1537976,
+    "ast_hash": "0080c696db62f70b350c87406997a2ed",
+    "semantic_hash": ""
+  },
+  "app/src/app/globals.css": {
+    "mtime": 1795938941.6103578,
+    "seen": 1795942263.1537995,
+    "ast_hash": "1237f146f425a447dd7b5fc65143fb05",
+    "semantic_hash": ""
+  },
+  "app/src/app/layout.tsx": {
+    "mtime": 1795938939.2317514,
+    "seen": 1795942263.1538012,
+    "ast_hash": "cb8a7a53a2a4c79a5edf5eb90e4d28f3",
+    "semantic_hash": ""
+  },
+  "app/src/app/manifest.ts": {
+    "mtime": 1794656456.2400424,
+    "seen": 1795942263.153803,
+    "ast_hash": "0bb8f8ae999ecacec2c6176bcec6b375",
+    "semantic_hash": ""
+  },
+  "app/src/app/page.tsx": {
+    "mtime": 1795937390.5398517,
+    "seen": 1795942263.1538048,
+    "ast_hash": "57bf8b873bcb049740e919b795277604",
+    "semantic_hash": ""
+  },
+  "app/tsconfig.json": {
+    "mtime": 1794411430.3283,
+    "seen": 1795942263.1538067,
+    "ast_hash": "ee17fd1c97c735e9f3564e3f5251f125",
+    "semantic_hash": ""
+  },
+  ".github/copilot-instructions.md": {
+    "mtime": 1795940735.3886237,
+    "seen": 1795942263.1538086,
+    "ast_hash": "ec2dc0dc7bef63488889f34de2f5584d",
+    "semantic_hash": ""
+  },
+  "Revisi\u00f3n de SendIt! (sendit.qd.je).md": {
+    "mtime": 1795940761.1854966,
+    "seen": 1795942263.1538107,
+    "ast_hash": "81a25b31fdf97c3adb365e210ef3dfdc",
+    "semantic_hash": ""
+  },
+  "app/AGENTS.md": {
+    "mtime": 1794411509.805859,
+    "seen": 1795942263.1538126,
+    "ast_hash": "c98dbebb744eadc1acc4b9f58bfe0f42",
+    "semantic_hash": ""
+  },
+  "app/README.md": {
+    "mtime": 1794691394.011737,
+    "seen": 1795942263.1538146,
+    "ast_hash": "dc5f5851db49418e132ffa90c8f04002",
+    "semantic_hash": ""
+  },
+  "handoff.md": {
+    "mtime": 1794691422.1041908,
+    "seen": 1795942263.1538165,
+    "ast_hash": "891a8c2366931f61a7cf75fdc2e93f27",
+    "semantic_hash": ""
+  },
+  "app/public/file.svg": {
+    "mtime": 1794411430.32656,
+    "seen": 1795942263.1538186,
+    "ast_hash": "d09f95206c3fa0bb9bd9fefabfd0ea71",
+    "semantic_hash": ""
+  },
+  "app/public/globe.svg": {
+    "mtime": 1794411430.326787,
+    "seen": 1795942263.1538205,
+    "ast_hash": "2aaafa6a49b6563925fe440891e32717",
+    "semantic_hash": ""
+  },
+  "app/public/icon.svg": {
+    "mtime": 1794649070.0879126,
+    "seen": 1795942263.1538224,
+    "ast_hash": "c34fba2f757b508f06e89c8fb3f1b3fb",
+    "semantic_hash": ""
+  },
+  "app/public/next.svg": {
+    "mtime": 1794411430.3270235,
+    "seen": 1795942263.1538246,
+    "ast_hash": "8e061864f388b47f33a1c3780831193e",
+    "semantic_hash": ""
+  },
+  "app/public/vercel.svg": {
+    "mtime": 1794411430.3270235,
+    "seen": 1795942263.1538265,
+    "ast_hash": "c0af2f507b369b085b35ef4bbe3bcf1e",
+    "semantic_hash": ""
+  },
+  "app/public/window.svg": {
+    "mtime": 1794411430.327098,
+    "seen": 1795942263.1538284,
+    "ast_hash": "a2760511c65806022ad20adf74370ff3",
+    "semantic_hash": ""
+  },
+  "app/package-lock.json": {
+    "mtime": 1794497352.0497966,
+    "seen": 1795942263.1538303,
+    "ast_hash": "c95a2cfc7b00833b0e1e8ee9c588a679",
+    "semantic_hash": ""
+  }
+}
