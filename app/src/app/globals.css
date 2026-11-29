@@ -33,8 +33,8 @@
 @theme inline {
   --color-background: var(--ink-page);
   --color-foreground: var(--text-primary);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-jetbrains-mono);
+  --font-mono: var(--font-jetbrains-mono);
 }
 
 * {
@@ -74,7 +74,7 @@ body {
   min-height: 100vh;
   background: var(--bg-void);
   color: var(--text-primary);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   text-wrap: pretty;
@@ -513,7 +513,7 @@ textarea.field__control {
 }
 
 .field__control--mono {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   font-size: 13px;
 }
 
@@ -536,7 +536,7 @@ textarea.field__control {
   border-radius: 8px;
   background: var(--ink-deep);
   color: var(--copper);
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   font-size: 13px;
   line-height: 1.4;
   letter-spacing: 0.02em;
@@ -1024,7 +1024,7 @@ textarea.field__control {
   background: var(--ink-deep);
   border: 1px solid var(--hairline);
   border-radius: 8px;
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   font-size: 13px;
   line-height: 1.7;
   color: var(--text-secondary);
@@ -1111,7 +1111,7 @@ textarea.field__control {
   border-radius: 8px;
   background: var(--surface-recessed);
   color: var(--text-muted);
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   font-size: 12px;
   line-height: 1.5;
   box-shadow: 3px 3px 0 #040507;
