@@ -1322,9 +1322,10 @@ export default function Home() {
             </div>
 
             <div className="field">
-              <span className="field__label">Archivos</span>
-              <label className="filepick" htmlFor="files">Archivos</label>
+              <span className="field__label">Archivos adjuntos</span>
+              <label className="filepick" htmlFor="files">Seleccionar archivos</label>
               <input id="files" type="file" multiple className="sr-only" onChange={(event) => setFiles(Array.from(event.target.files || []))} />
+              <span className="meta" style={{ display: "block", marginTop: "4px" }}>Límite recomendado: 30 MB por envío. Ambos dispositivos deben estar abiertos.</span>
               {files.length > 0 ? (
                 <ul className="filelist">
                   {files.map((file, index) => (
@@ -1378,6 +1379,7 @@ export default function Home() {
                   <div className="field">
                     <label className="field__label" htmlFor="device-pin">PIN de 4 dígitos</label>
                     <input id="device-pin" className="field__control field__control--mono" type="password" inputMode="numeric" autoComplete="current-password" maxLength={4} value={devicePin} onChange={(event) => { setDevicePin(event.target.value.replace(/[^0-9]/g, "")); setIdentityFeedback(""); }} placeholder="PIN de 4 dígitos" />
+                    <span className="meta" style={{ display: "block", marginTop: "4px" }}>Protege tu nombre de usuario para que nadie más lo registre.</span>
                   </div>
                   <button type="button" className="btn btn--quiet btn--block" onClick={saveDeviceAlias}>{deviceId ? "Guardar usuario" : "Fijar identidad"}</button>
                   {deviceId ? <button type="button" className="btn btn--text btn--block" onClick={cancelUsernameChange}>Cancelar</button> : null}
@@ -1400,8 +1402,8 @@ export default function Home() {
                 <input id="device-id" className="field__control field__control--mono" autoComplete="off" value={targetId} onChange={(event) => setTargetId(event.target.value.toLowerCase())} placeholder="usuario-destino" />
               </div>
               <div className="field">
-                <label className="field__label" htmlFor="device-name">Nombre</label>
-                <input id="device-name" className="field__control" value={deviceName} onChange={(event) => setDeviceName(event.target.value)} placeholder="Móvil" />
+                <label className="field__label" htmlFor="device-name">Nombre del dispositivo</label>
+                <input id="device-name" className="field__control" value={deviceName} onChange={(event) => setDeviceName(event.target.value)} placeholder="Ej. Portátil o Móvil" />
               </div>
               <button type="button" className="btn btn--quiet btn--block" onClick={addDevice}>Guardar</button>
             </div>
@@ -1415,11 +1417,9 @@ export default function Home() {
         </section>
 
         <div className="terminal-shortcuts" aria-label="Atajos de teclado">
-          <span><kbd>Ctrl+Enter</kbd> = Enviar</span>
+          <span><kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd> = Enviar</span>
           <span className="terminal-shortcuts__separator" aria-hidden="true">·</span>
           <span><kbd>Esc</kbd> = Limpiar</span>
-          <span className="terminal-shortcuts__separator" aria-hidden="true">·</span>
-          <span><kbd>P2P</kbd> = Directo</span>
         </div>
 
         <section
@@ -1453,7 +1453,7 @@ export default function Home() {
               ))}
             </ul>
           ) : null}
-          {!hasReceived ? <p className="meta">Vacío</p> : null}
+          {!hasReceived ? <p className="meta">Aquí aparecerán los archivos y mensajes que recibas de otros dispositivos.</p> : null}
           {receivedHistory.length > 0 ? (
             <div className="received-history">
               <h3 className="field__label">Últimos envíos</h3>
