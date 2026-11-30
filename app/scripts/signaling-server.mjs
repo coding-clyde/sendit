@@ -10,6 +10,20 @@ loadEnvConfig(process.cwd());
 const port = Number(process.env.SIGNAL_PORT || 8787);
 const peers = new Map();
 const subscriptions = new Map();
+const rateLimits = new Map();
+
+function checkRateLimit(ip, maxRequests = 30, windowMs = 60_000) {
+  const now = Date.now();
+  const record = rateLimits.get(ip) || { count: 0, reset: now + windowMs };
+  if (now > record.reset) {
+    record.count = 1;
+    record.reset = now + windowMs;
+  } else {
+    record.count += 1;
+  }
+  rateLimits.set(ip, record);
+  return record.count <= maxRequests;
+}
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY;
 const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
 const vapidSubject = process.env.VAPID_SUBJECT || "mailto:admin@localhost";
@@ -147,6 +161,13 @@ wss.on("connection", (socket) => {
       }
       peers.set(deviceId, socket);
       socket.send(JSON.stringify({ type: "registered", deviceId }));
+      return;
+    }
+
+    if (message.type === "presence-check") {
+      const targetId = message.targetId;
+      const online = peers.has(targetId) && peers.get(targetId).readyState === WebSocket.OPEN;
+      socket.send(JSON.stringify({ type: "presence-result", targetId, online }));
       return;
     }
 
